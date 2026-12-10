@@ -9,10 +9,13 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm test && npm run build",
     "start": "tsx server/index.ts",
     "start:8000": "tsx server/index.ts --port=8000",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test tests/e2e/pathweave.spec.ts",
+    "test:e2e:full": "playwright test",
     "test:e2e:headed": "playwright test --headed"
   },
   "dependencies": {

@@ -135,7 +135,7 @@ export const DrillsPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <PortalNav />
-      <main className="max-w-7xl mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <main id="main-content" tabIndex={-1} className="max-w-7xl mx-auto p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Gemini Crisis Commander Drill & Evaluation */}
         <section className="lg:col-span-7 space-y-4">
           <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
@@ -151,6 +151,7 @@ export const DrillsPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-2">
                 <select
+                  aria-label="Select drill difficulty"
                   value={difficulty}
                   onChange={(e) =>
                     setDifficulty(e.target.value as 'Standard' | 'Severe' | 'Catastrophic')
@@ -310,6 +311,7 @@ export const DrillsPage: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <select
+                aria-label="Select recovery plan duration in days"
                 value={planDays}
                 onChange={(e) => setPlanDays(Number(e.target.value))}
                 className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-100"

@@ -246,6 +246,36 @@ describe('PathWeave REST API v1 & Security Integration', () => {
       const gpxText = await gpxRes.text();
       expect(gpxText).toContain('<gpx');
       expect(gpxText).toContain('NavIC');
+
+      // CSP, Origin-aware CORS & Zod payload hardening
+      const secHealth = await fetch(`${base}/api/v1/health`, {
+        headers: { Origin: 'https://pathweave-swarm-logistics.onrender.com' },
+      });
+      const csp = secHealth.headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("default-src 'self'");
+      expect(csp).toContain("object-src 'none'");
+      expect(secHealth.headers.get('access-control-allow-origin')).toBe(
+        'https://pathweave-swarm-logistics.onrender.com'
+      );
+
+      const blockedCors = await fetch(`${base}/api/v1/health`, {
+        headers: { Origin: 'https://untrusted-origin.example' },
+      });
+      expect(blockedCors.headers.get('access-control-allow-origin')).toBeNull();
+
+      const badControl = await fetch(`${base}/api/v1/control`, {
+        method: 'POST',
+        headers: authJsonHeaders,
+        body: JSON.stringify({ speedMultiplier: 99, stepTicks: 500 }),
+      });
+      expect(badControl.status).toBe(400);
+
+      const badVehAction = await fetch(`${base}/api/v1/vehicles/VEH-1/action`, {
+        method: 'POST',
+        headers: authJsonHeaders,
+        body: JSON.stringify({ action: 'SELF_DESTRUCT' }),
+      });
+      expect(badVehAction.status).toBe(400);
     } finally {
       cfgSpy.mockRestore();
       userSpy.mockRestore();

@@ -10,7 +10,6 @@ import {
   PriorityLevel,
   ReliefOrder,
   ReplayFrame,
-  RoadEdge,
   ScenarioId,
   SimulationState,
   SUPPLY_META,
@@ -29,28 +28,14 @@ import {
   buildFallbackIndiaGovTelemetry,
   computeNavicConstellationStatus,
 } from './geoNavIntegrations';
-
-const PRIORITY_RANK: Record<PriorityLevel, number> = {
-  CRITICAL: 3,
-  HIGH: 2,
-  MODERATE: 1,
-};
-
-function pointToSegmentDist(
-  px: number,
-  py: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number
-): number {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
-  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-}
+import { advanceWeatherCellsInPlace, evaluateNetworkHazards } from './swarmHazards';
+import { computeMetricsSnapshot } from './swarmMetrics';
+import {
+  computeRouteComparison,
+  generateOrdersFromHubDeficits,
+  PRIORITY_RANK,
+  selectBestDispatchPlan,
+} from './swarmPlanner';
 
 export class SwarmSimulationEngine {
   private state: SimulationState;
@@ -348,93 +333,21 @@ export class SwarmSimulationEngine {
   }
 
   private advanceWeatherCells(): void {
-    for (const cell of this.state.weatherCells) {
-      if (!cell.active) continue;
-      cell.x += cell.vx;
-      cell.y += cell.vy;
-      if (cell.x < 140 || cell.x > 910) cell.vx *= -1;
-      if (cell.y < 80 || cell.y > 570) cell.vy *= -1;
-    }
+    advanceWeatherCellsInPlace(this.state.weatherCells);
   }
 
   private evaluateWeatherImpact(announceChanges: boolean): void {
-    const nodeMap = new Map(this.state.nodes.map((n) => [n.id, n]));
-    const newlyBlocked: RoadEdge[] = [];
-    const newlyCleared: RoadEdge[] = [];
-
-    for (const edge of this.state.edges) {
-      if (edge.roadType === 'AIR_CORRIDOR') {
-        edge.status = 'OPEN';
-        edge.trafficFactor = 1.0;
-        continue;
-      }
-
-      if (edge.manuallyBlocked) {
-        edge.status = 'BLOCKED';
-        edge.trafficFactor = 4.0;
-        continue;
-      }
-
-      const n1 = nodeMap.get(edge.from);
-      const n2 = nodeMap.get(edge.to);
-      if (!n1 || !n2) continue;
-
-      let maxImpact = 0;
-      let worstCell: WeatherCell | null = null;
-
-      for (const cell of this.state.weatherCells) {
-        if (!cell.active) continue;
-        const dist = pointToSegmentDist(cell.x, cell.y, n1.x, n1.y, n2.x, n2.y);
-        if (dist <= cell.radius * 1.15) {
-          const proximity = Math.max(0, 1 - dist / (cell.radius * 1.15));
-          const impact = proximity * (cell.severity / 5) * (0.45 + edge.floodRisk * 0.75);
-          if (impact > maxImpact) {
-            maxImpact = impact;
-            worstCell = cell;
-          }
-        }
-      }
-
-      const prevStatus = edge.status;
-      if (maxImpact >= 0.42 && worstCell) {
-        edge.status = 'BLOCKED';
-        edge.trafficFactor = 3.5;
-        edge.hazardReason =
-          worstCell.type === 'LANDSLIDE_ZONE'
-            ? `Rockslide (${worstCell.name})`
-            : worstCell.type === 'AFTERSHOCK_ZONE'
-              ? `Seismic Damage (${worstCell.name})`
-              : `Flooded ${edge.roadType === 'BRIDGE' ? 'Bridge' : 'Roadway'} (${worstCell.rainfallMmHr}mm/hr)`;
-        if (prevStatus !== 'BLOCKED') newlyBlocked.push(edge);
-      } else if (maxImpact >= 0.18 && worstCell) {
-        edge.status = 'CAUTION';
-        edge.trafficFactor = 1.55;
-        edge.hazardReason = `High wind/water runoff (${worstCell.windKmh} km/h)`;
-      } else {
-        edge.status = 'OPEN';
-        edge.trafficFactor = 1.0;
-        edge.hazardReason = undefined;
-        if (prevStatus === 'BLOCKED') newlyCleared.push(edge);
-      }
-    }
-
-    // Update node isolation status
-    for (const node of this.state.nodes) {
-      const incidentGround = this.state.edges.filter(
-        (e) => e.roadType !== 'AIR_CORRIDOR' && (e.from === node.id || e.to === node.id)
-      );
-      const openGround = incidentGround.filter((e) => e.status !== 'BLOCKED');
-      if (incidentGround.length > 0 && openGround.length === 0) {
-        node.status = 'ISOLATED';
-      } else if (openGround.some((e) => e.status === 'CAUTION')) {
-        node.status = 'DEGRADED';
-      } else {
-        node.status = 'OPERATIONAL';
-      }
-    }
+    const { newlyBlocked, newlyCleared } = evaluateNetworkHazards(
+      this.state.nodes,
+      this.state.edges,
+      this.state.weatherCells
+    );
 
     if (announceChanges && newlyBlocked.length > 0) {
-      const sample = newlyBlocked.slice(0, 2).map((e) => `${e.from}↔${e.to} (${e.hazardReason})`).join('; ');
+      const sample = newlyBlocked
+        .slice(0, 2)
+        .map((e) => `${e.from}↔${e.to} (${e.hazardReason})`)
+        .join('; ');
       this.logMessage(
         'SENTINEL-WX',
         'PATHFINDER-NAV',
@@ -457,64 +370,9 @@ export class SwarmSimulationEngine {
   }
 
   private generateOrdersFromHubs(): void {
-    // Avoid flooding the queue: keep active orders manageable and focused on unmet hub deficits
-    const supplyTypes: SupplyType[] = [
-      'COLD_CHAIN_MEDS',
-      'MEDICAL_KITS',
-      'GENERATORS',
-      'CLEAN_WATER',
-      'MRE_RATIONS',
-      'SHELTER_TARPS',
-    ];
-
-    const sortedHubs = [...this.state.hubs].sort((a, b) => {
-      const pDiff = PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority];
-      if (pDiff !== 0) return pDiff;
-      return a.depletionHoursLeft - b.depletionHoursLeft;
-    });
-
-    for (const hub of sortedHubs) {
-      for (const supply of supplyTypes) {
-        const needed = hub.needs[supply];
-        if (needed <= 0) continue;
-
-        // Calculate already in-flight / pending quantity for this hub + supply
-        const committed = this.state.orders
-          .filter(
-            (o) =>
-              o.hubId === hub.id &&
-              o.supply === supply &&
-              o.status !== 'DELIVERED' &&
-              o.status !== 'BLOCKED'
-          )
-          .reduce((sum, o) => sum + o.quantity, 0);
-
-        const deficit = needed - committed;
-        if (deficit <= 0) continue;
-
-        // Cap chunk size to realistic vehicle batch
-        const maxChunk = supply === 'GENERATORS' ? 14 : supply === 'COLD_CHAIN_MEDS' ? 35 : 85;
-        const batchQty = Math.min(deficit, maxChunk);
-
-        const order: ReliefOrder = {
-          id: this.nextId('ORD'),
-          hubId: hub.id,
-          hubName: hub.name,
-          supply,
-          quantity: batchQty,
-          fulfilledQuantity: 0,
-          priority: hub.priority,
-          status: 'PENDING_TRIAGE',
-          rerouteCount: 0,
-          createdAtTick: this.state.tick,
-          reasoning: `Triage queued ${batchQty} ${SUPPLY_META[supply].unit} of ${SUPPLY_META[supply].label} (${hub.depletionHoursLeft}h reserve remaining).`,
-        };
-        this.state.orders.push(order);
-
-        if (this.state.orders.filter((o) => o.status !== 'DELIVERED').length >= 16) {
-          return;
-        }
-      }
+    const generated = generateOrdersFromHubDeficits(this.state, (prefix) => this.nextId(prefix));
+    if (generated.length > 0) {
+      this.state.orders.push(...generated);
     }
   }
 
@@ -572,96 +430,14 @@ export class SwarmSimulationEngine {
       return;
     }
 
-    interface CandidatePlan {
-      depot: SupplierDepot;
-      vehicle: Vehicle;
-      allocQty: number;
-      fullNodeIds: string[];
-      fullEdgeIds: string[];
-      etaMinutes: number;
-      safetyScore: number;
-      score: number;
-      blockedShortcutReason?: string;
-    }
-
-    let bestPlan: CandidatePlan | null = null;
-
-    for (const depot of candidateDepots) {
-      const availStock = depot.inventory[order.supply] - depot.reserved[order.supply];
-
-      for (const vehicle of idleVehicles) {
-        if (meta.coldChain && !vehicle.coldChain) continue;
-        const maxUnitsByWeight = Math.max(1, Math.floor(vehicle.capacityUnits / meta.weightPerUnit));
-        const allocQty = Math.min(order.quantity, availStock, maxUnitsByWeight);
-        if (allocQty <= 0) continue;
-
-        // Leg 1: vehicle -> depot (if not already there)
-        const leg1 = findOptimalRoute(
-          vehicle.currentNodeId,
-          depot.nodeId,
-          this.state.nodes,
-          this.state.edges,
-          vehicle
-        );
-        if (!leg1.reachable) continue;
-
-        // Leg 2: depot -> hub
-        const leg2 = findOptimalRoute(
-          depot.nodeId,
-          hub.nodeId,
-          this.state.nodes,
-          this.state.edges,
-          vehicle
-        );
-        if (!leg2.reachable) continue;
-
-        // Compare with unconstrained shortest route on leg2 to explain hazard detours
-        let blockedShortcutReason: string | undefined;
-        if (!vehicle.canFly) {
-          const direct = findOptimalRoute(
-            depot.nodeId,
-            hub.nodeId,
-            this.state.nodes,
-            this.state.edges,
-            vehicle,
-            true
-          );
-          const blockedOnDirect = direct.edgeIds
-            .map((eid) => this.state.edges.find((e) => e.id === eid))
-            .filter((e): e is RoadEdge => Boolean(e && e.status === 'BLOCKED'));
-          if (blockedOnDirect.length > 0) {
-            blockedShortcutReason = `Bypassed ${blockedOnDirect[0].from}↔${blockedOnDirect[0].to} (${blockedOnDirect[0].hazardReason ?? 'Blocked'})`;
-          }
-        }
-
-        const totalEta = leg1.etaMinutes + leg2.etaMinutes;
-        const combinedSafety = Math.min(leg1.safetyScore, leg2.safetyScore);
-        const fullNodeIds =
-          leg1.nodeIds.length > 1
-            ? [...leg1.nodeIds.slice(0, -1), ...leg2.nodeIds]
-            : [...leg2.nodeIds];
-        const fullEdgeIds = [...leg1.edgeIds, ...leg2.edgeIds];
-
-        // Multi-objective score (lower is better)
-        const qtyCoveragePenalty = (order.quantity - allocQty) * 0.45;
-        const safetyPenalty = (100 - combinedSafety) * 0.85;
-        const score = totalEta + safetyPenalty + qtyCoveragePenalty + (1 - depot.reliability) * 20;
-
-        if (!bestPlan || score < bestPlan.score) {
-          bestPlan = {
-            depot,
-            vehicle,
-            allocQty,
-            fullNodeIds,
-            fullEdgeIds,
-            etaMinutes: totalEta,
-            safetyScore: combinedSafety,
-            score,
-            blockedShortcutReason,
-          };
-        }
-      }
-    }
+    const bestPlan = selectBestDispatchPlan(
+      order,
+      hub.nodeId,
+      candidateDepots,
+      idleVehicles,
+      this.state.nodes,
+      this.state.edges
+    );
 
     if (!bestPlan) {
       order.status = 'BLOCKED';
@@ -1410,126 +1186,23 @@ export class SwarmSimulationEngine {
     return this.getState();
   }
 
+  /** Compares safe A* routing against unconstrained direct paths and UAV airlift. */
   public analyzeRoute(fromNodeId: string, toNodeId: string, vehicleId?: string) {
-    const vehicle =
-      this.state.vehicles.find((v) => v.id === vehicleId) ?? this.state.vehicles[0];
-    const safeRoute = findOptimalRoute(
-      fromNodeId,
-      toNodeId,
+    return computeRouteComparison(
       this.state.nodes,
       this.state.edges,
-      vehicle,
-      false
-    );
-    const directRoute = findOptimalRoute(
+      this.state.vehicles,
       fromNodeId,
       toNodeId,
-      this.state.nodes,
-      this.state.edges,
-      { ...vehicle, canFly: false },
-      true
+      vehicleId
     );
-    const uavProfile =
-      this.state.vehicles.find((v) => v.canFly) ??
-      ({ speedKmh: 125, canFly: true, canTraverseFlood: true } as Vehicle);
-    const uavRoute = findOptimalRoute(
-      fromNodeId,
-      toNodeId,
-      this.state.nodes,
-      this.state.edges,
-      uavProfile,
-      false
-    );
-    const blockedOnDirect = directRoute.edgeIds
-      .map((eid) => this.state.edges.find((e) => e.id === eid))
-      .filter((e): e is RoadEdge => Boolean(e && e.status === 'BLOCKED'))
-      .map((e) => `${e.from}↔${e.to} (${e.hazardReason ?? 'Blocked'})`);
-
-    return {
-      vehicleCallsign: vehicle.callsign,
-      vehicleType: vehicle.type,
-      fromNodeId,
-      toNodeId,
-      safeRoute,
-      directRoute,
-      uavRoute,
-      blockedOnDirect,
-    };
   }
 
   private recomputeMetrics(recordTelemetry: boolean): void {
-    let totalNeededRemaining = 0;
-    let totalDelivered = 0;
-    let popServed = 0;
-
-    for (const hub of this.state.hubs) {
-      const hubRem = Object.values(hub.needs).reduce((a, b) => a + b, 0);
-      const hubDel = Object.values(hub.delivered).reduce((a, b) => a + b, 0);
-      totalNeededRemaining += hubRem;
-      totalDelivered += hubDel;
-      const ratio = hubDel + hubRem > 0 ? hubDel / (hubDel + hubRem) : 1;
-      popServed += Math.round(hub.population * ratio);
-    }
-
-    const totalVolume = totalDelivered + totalNeededRemaining;
-    const fulfillmentRatePct = totalVolume > 0 ? Math.round((totalDelivered / totalVolume) * 100) : 100;
-
-    const groundEdges = this.state.edges.filter((e) => e.roadType !== 'AIR_CORRIDOR');
-    const blockedEdges = groundEdges.filter((e) => e.status === 'BLOCKED').length;
-    const cautionEdges = groundEdges.filter((e) => e.status === 'CAUTION').length;
-    const safeRouteIntegrityPct =
-      groundEdges.length > 0
-        ? Math.round(((groundEdges.length - blockedEdges) / groundEdges.length) * 100)
-        : 100;
-
-    const activeOrders = this.state.orders.filter(
-      (o) => o.status === 'IN_TRANSIT' || o.status === 'REROUTED'
-    );
-    const avgEta =
-      activeOrders.length > 0
-        ? Math.round(
-            activeOrders.reduce((s, o) => s + (o.etaMinutes ?? 0), 0) / activeOrders.length
-          )
-        : 0;
-
-    const avgSafety =
-      activeOrders.length > 0
-        ? Math.round(
-            activeOrders.reduce((s, o) => s + (o.routeSafetyScore ?? 100), 0) / activeOrders.length
-          )
-        : 100;
-
-    const reroutesExecuted = this.state.orders.reduce((s, o) => s + o.rerouteCount, 0);
-    const activeConvoys = this.state.vehicles.filter((v) => v.status === 'EN_ROUTE').length;
-    const idleVehicles = this.state.vehicles.filter((v) => v.status === 'IDLE').length;
-
-    this.state.metrics = {
-      fulfillmentRatePct,
-      totalUnitsNeeded: totalVolume,
-      totalUnitsDelivered: totalDelivered,
-      activeConvoys,
-      idleVehicles,
-      safeRouteIntegrityPct,
-      blockedEdges,
-      cautionEdges,
-      totalEdges: groundEdges.length,
-      avgDeliveryEtaMin: avgEta,
-      reroutesExecuted,
-      populationServed: popServed,
-      totalPopulation: this.state.hubs.reduce((s, h) => s + h.population, 0),
-      agentActionsCount: this.state.metrics.agentActionsCount,
-    };
-
-    if (recordTelemetry) {
-      this.state.telemetry.push({
-        tick: this.state.tick,
-        label: this.state.simTimeLabel,
-        fulfillmentPct: fulfillmentRatePct,
-        activeConvoys,
-        blockedRoadsPct:
-          groundEdges.length > 0 ? Math.round((blockedEdges / groundEdges.length) * 100) : 0,
-        avgSafetyScore: avgSafety,
-      });
+    const { metrics, telemetryPoint } = computeMetricsSnapshot(this.state, recordTelemetry);
+    this.state.metrics = metrics;
+    if (telemetryPoint) {
+      this.state.telemetry.push(telemetryPoint);
       if (this.state.telemetry.length > 40) {
         this.state.telemetry.shift();
       }

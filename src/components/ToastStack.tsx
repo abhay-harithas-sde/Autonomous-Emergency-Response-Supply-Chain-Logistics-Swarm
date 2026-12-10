@@ -15,7 +15,12 @@ interface ToastStackProps {
 
 export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => {
   return (
-    <div className="fixed bottom-4 right-4 z-[2500] flex flex-col gap-2 max-w-xs w-full pointer-events-none">
+    <div
+      role="region"
+      aria-live="polite"
+      aria-label="Live command notifications"
+      className="fixed bottom-4 right-4 z-[2500] flex flex-col gap-2 max-w-xs w-full pointer-events-none"
+    >
       <AnimatePresence>
         {toasts.map((t) => {
           const style =
@@ -30,6 +35,7 @@ export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => 
           return (
             <motion.div
               key={t.id}
+              role="status"
               initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, x: 24, scale: 0.95 }}

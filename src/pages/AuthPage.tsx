@@ -112,8 +112,11 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      <a href="#main-content" className="skip-link">
+        Skip to sign in form
+      </a>
       <GovBanner />
-      <div className="px-5 lg:px-10 py-3 border-b border-slate-800/80 flex items-center justify-between">
+      <header className="px-5 lg:px-10 py-3 border-b border-slate-800/80 flex items-center justify-between">
         <Link to="/" className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-600 to-teal-600 flex items-center justify-center">
             <Shield className="w-4 h-4 text-white gov-solid-text stroke-[2.2]" />
@@ -121,9 +124,9 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
           <span className="text-base font-extrabold tracking-wider text-white">PATHWEAVE</span>
         </Link>
         <ThemeToggle />
-      </div>
+      </header>
 
-      <div className="flex-1 flex flex-col items-center justify-center p-4">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col items-center justify-center p-4">
         <div className="w-full max-w-md p-6 rounded-xl bg-slate-900/90 border border-slate-800 border-t-4 border-t-cyan-600 shadow-lg space-y-5">
         <div>
           <h1 className="text-xl font-bold text-white">
@@ -297,7 +300,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
           )}
         </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

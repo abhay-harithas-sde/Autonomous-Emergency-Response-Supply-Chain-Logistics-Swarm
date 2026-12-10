@@ -244,6 +244,9 @@ export function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+      <a href="#main-content" className="skip-link">
+        Skip to tactical workspace
+      </a>
       <GovBanner />
       {/* Top Command Header */}
       <header className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 lg:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
@@ -288,6 +291,7 @@ export function App() {
           {/* Scenario Selector + Theater Carousel Launcher */}
           <div className="flex items-center gap-1.5">
             <select
+              aria-label="Select disaster theater scenario"
               value={state.scenarioId}
               onChange={(e) => {
                 setFocusedVehicleId(null);
@@ -621,7 +625,7 @@ export function App() {
       )}
 
       {/* Main Workspace Split */}
-      <main className="flex-1 min-h-0 p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
+      <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 p-3 grid grid-cols-1 lg:grid-cols-12 gap-3 overflow-hidden">
         {/* Left/Center: Dual Map + Interactive Swarm Carousels */}
         <section className="lg:col-span-7 xl:col-span-8 flex flex-col gap-2.5 min-h-0">
           <div className="flex-1 min-h-0">
@@ -692,7 +696,11 @@ export function App() {
         {/* Right: Multi-Agent Swarm Brain & Operations Console */}
         <aside className="lg:col-span-5 xl:col-span-4 flex flex-col bg-slate-900/60 border border-slate-800/90 rounded-xl overflow-hidden min-h-0">
           {/* Console Tabs */}
-          <div className="shrink-0 flex items-center bg-slate-900 border-b border-slate-800 px-1.5 pt-1.5 gap-1 overflow-x-auto">
+          <div
+            role="tablist"
+            aria-label="Swarm operations console tabs"
+            className="shrink-0 flex items-center bg-slate-900 border-b border-slate-800 px-1.5 pt-1.5 gap-1 overflow-x-auto"
+          >
             {(
               [
                 { id: 'COMMS', label: 'Swarm', icon: <Bot className="w-3.5 h-3.5" /> },
@@ -706,6 +714,8 @@ export function App() {
             ).map((t) => (
               <button
                 key={t.id}
+                role="tab"
+                aria-selected={rightTab === t.id}
                 onClick={() => setRightTab(t.id)}
                 className={`px-2.5 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                   rightTab === t.id
@@ -802,6 +812,7 @@ export function App() {
               </span>
               <button
                 onClick={() => setShowShortcuts(false)}
+                aria-label="Close keyboard shortcuts"
                 className="text-slate-400 hover:text-white cursor-pointer"
               >
                 Close

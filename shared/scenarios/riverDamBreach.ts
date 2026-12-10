@@ -1,0 +1,216 @@
+import type {
+  MapNode,
+  ReliefHub,
+  RoadEdge,
+  SupplierDepot,
+  Vehicle,
+  WeatherCell,
+} from '../types';
+import { SCENARIO_GEO_ANCHORS, type ScenarioBlueprint } from './catalog';
+import { emptySupplies, makeVehicle } from './helpers';
+
+/** Builds the Kaveri Reservoir Breach theater blueprint. */
+export function buildRiverDamBreach(): ScenarioBlueprint {
+  const nodes: MapNode[] = [
+    { id: 'N-D1', name: 'Upper Weir Supply Depot', x: 115, y: 120, kind: 'DEPOT', elevationM: 125, status: 'OPERATIONAL' },
+    { id: 'N-D2', name: 'South Plateau Logistics Yard', x: 140, y: 510, kind: 'DEPOT', elevationM: 110, status: 'OPERATIONAL' },
+    { id: 'N-D3', name: 'Regional Cold-Chain Vault', x: 480, y: 85, kind: 'DEPOT', elevationM: 134, status: 'OPERATIONAL' },
+    { id: 'N-D4', name: 'Riverbank Helipad & Airfield', x: 285, y: 315, kind: 'AIRSTRIP', elevationM: 92, status: 'OPERATIONAL' },
+
+    { id: 'N-J1', name: 'North Canal Bridge', x: 315, y: 135, kind: 'JUNCTION', elevationM: 88, status: 'OPERATIONAL' },
+    { id: 'N-J2', name: 'Srirangam Floodgate', x: 495, y: 310, kind: 'JUNCTION', elevationM: 38, status: 'OPERATIONAL' },
+    { id: 'N-J3', name: 'South Barrage Crossing', x: 360, y: 505, kind: 'JUNCTION', elevationM: 64, status: 'OPERATIONAL' },
+    { id: 'N-J4', name: 'East Ridge Bypass', x: 690, y: 125, kind: 'JUNCTION', elevationM: 105, status: 'OPERATIONAL' },
+
+    { id: 'N-H1', name: 'Island Medical Sanctuary', x: 635, y: 315, kind: 'HOSPITAL', elevationM: 29, status: 'OPERATIONAL' },
+    { id: 'N-H2', name: 'Delta Town General Hospital', x: 860, y: 205, kind: 'HOSPITAL', elevationM: 48, status: 'OPERATIONAL' },
+    { id: 'N-H3', name: 'Downstream Evac Stadium', x: 850, y: 455, kind: 'SHELTER', elevationM: 42, status: 'OPERATIONAL' },
+    { id: 'N-H4', name: 'Highland Temple Shelter', x: 595, y: 535, kind: 'SHELTER', elevationM: 74, status: 'OPERATIONAL' },
+    { id: 'N-H5', name: 'North Bank Triage Camp', x: 825, y: 85, kind: 'HOSPITAL', elevationM: 86, status: 'OPERATIONAL' },
+  ];
+
+  const edges: RoadEdge[] = [
+    { id: 'R-1', from: 'N-D1', to: 'N-J1', distanceKm: 20, baseSpeedKmh: 80, roadType: 'HIGHWAY', floodRisk: 0.12, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-2', from: 'N-D1', to: 'N-D4', distanceKm: 25, baseSpeedKmh: 75, roadType: 'ARTERIAL', floodRisk: 0.22, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-3', from: 'N-D2', to: 'N-D4', distanceKm: 24, baseSpeedKmh: 75, roadType: 'ARTERIAL', floodRisk: 0.25, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-4', from: 'N-D2', to: 'N-J3', distanceKm: 22, baseSpeedKmh: 80, roadType: 'HIGHWAY', floodRisk: 0.18, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-5', from: 'N-J1', to: 'N-D3', distanceKm: 19, baseSpeedKmh: 85, roadType: 'HIGHWAY', floodRisk: 0.08, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-6', from: 'N-D3', to: 'N-J4', distanceKm: 22, baseSpeedKmh: 85, roadType: 'HIGHWAY', floodRisk: 0.1, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-7', from: 'N-D4', to: 'N-J2', distanceKm: 21, baseSpeedKmh: 65, roadType: 'BRIDGE', floodRisk: 0.78, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-8', from: 'N-J1', to: 'N-J2', distanceKm: 25, baseSpeedKmh: 65, roadType: 'ARTERIAL', floodRisk: 0.65, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-9', from: 'N-J3', to: 'N-J2', distanceKm: 24, baseSpeedKmh: 60, roadType: 'BRIDGE', floodRisk: 0.82, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-10', from: 'N-J2', to: 'N-H1', distanceKm: 16, baseSpeedKmh: 55, roadType: 'BRIDGE', floodRisk: 0.88, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-11', from: 'N-J3', to: 'N-H4', distanceKm: 23, baseSpeedKmh: 75, roadType: 'HIGHWAY', floodRisk: 0.25, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-12', from: 'N-J4', to: 'N-H5', distanceKm: 16, baseSpeedKmh: 80, roadType: 'HIGHWAY', floodRisk: 0.12, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-13', from: 'N-J4', to: 'N-H2', distanceKm: 21, baseSpeedKmh: 75, roadType: 'ARTERIAL', floodRisk: 0.3, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-14', from: 'N-H5', to: 'N-H2', distanceKm: 15, baseSpeedKmh: 70, roadType: 'ARTERIAL', floodRisk: 0.25, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-15', from: 'N-H1', to: 'N-H2', distanceKm: 25, baseSpeedKmh: 60, roadType: 'BRIDGE', floodRisk: 0.75, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-16', from: 'N-H1', to: 'N-H3', distanceKm: 26, baseSpeedKmh: 60, roadType: 'BRIDGE', floodRisk: 0.78, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-17', from: 'N-H4', to: 'N-H3', distanceKm: 26, baseSpeedKmh: 75, roadType: 'HIGHWAY', floodRisk: 0.35, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-18', from: 'N-H2', to: 'N-H3', distanceKm: 24, baseSpeedKmh: 70, roadType: 'ARTERIAL', floodRisk: 0.45, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-AIR1', from: 'N-D4', to: 'N-H1', distanceKm: 35, baseSpeedKmh: 130, roadType: 'AIR_CORRIDOR', floodRisk: 0.0, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-AIR2', from: 'N-D4', to: 'N-H2', distanceKm: 58, baseSpeedKmh: 130, roadType: 'AIR_CORRIDOR', floodRisk: 0.0, status: 'OPEN', trafficFactor: 1.0 },
+    { id: 'R-AIR3', from: 'N-D4', to: 'N-H3', distanceKm: 57, baseSpeedKmh: 130, roadType: 'AIR_CORRIDOR', floodRisk: 0.0, status: 'OPEN', trafficFactor: 1.0 },
+  ];
+
+  const weatherCells: WeatherCell[] = [
+    {
+      id: 'WX-R1',
+      name: 'Reservoir Spillway Surge',
+      type: 'FLASH_FLOOD',
+      x: 525,
+      y: 315,
+      radius: 100,
+      vx: 1.6,
+      vy: 0.4,
+      severity: 5,
+      rainfallMmHr: 120,
+      windKmh: 72,
+      active: true,
+    },
+    {
+      id: 'WX-R2',
+      name: 'Downstream Monsoon Squall',
+      type: 'STORM_FRONT',
+      x: 760,
+      y: 355,
+      radius: 80,
+      vx: -1.1,
+      vy: -0.9,
+      severity: 4,
+      rainfallMmHr: 92,
+      windKmh: 105,
+      active: true,
+    },
+  ];
+
+  const depots: SupplierDepot[] = [
+    {
+      id: 'DEP-1',
+      nodeId: 'N-D1',
+      name: 'Upper Weir Supply Depot',
+      region: 'North Bank',
+      reliability: 0.96,
+      online: true,
+      coldChainCapable: false,
+      inventory: emptySupplies({ CLEAN_WATER: 400, MRE_RATIONS: 450, GENERATORS: 40, SHELTER_TARPS: 300 }),
+      reserved: emptySupplies(),
+    },
+    {
+      id: 'DEP-2',
+      nodeId: 'N-D2',
+      name: 'South Plateau Logistics Yard',
+      region: 'South Plateau',
+      reliability: 0.95,
+      online: true,
+      coldChainCapable: false,
+      inventory: emptySupplies({ CLEAN_WATER: 360, MRE_RATIONS: 320, GENERATORS: 45, MEDICAL_KITS: 190 }),
+      reserved: emptySupplies(),
+    },
+    {
+      id: 'DEP-3',
+      nodeId: 'N-D3',
+      name: 'Regional Cold-Chain Vault',
+      region: 'Highland Ridge',
+      reliability: 0.98,
+      online: true,
+      coldChainCapable: true,
+      inventory: emptySupplies({ COLD_CHAIN_MEDS: 190, MEDICAL_KITS: 320 }),
+      reserved: emptySupplies(),
+    },
+    {
+      id: 'DEP-4',
+      nodeId: 'N-D4',
+      name: 'Riverbank Helipad & Airfield',
+      region: 'West Airfield',
+      reliability: 0.99,
+      online: true,
+      coldChainCapable: true,
+      inventory: emptySupplies({ COLD_CHAIN_MEDS: 110, MEDICAL_KITS: 180, CLEAN_WATER: 150, GENERATORS: 22 }),
+      reserved: emptySupplies(),
+    },
+  ];
+
+  const hubs: ReliefHub[] = [
+    {
+      id: 'HUB-1',
+      nodeId: 'N-H1',
+      name: 'Island Medical Sanctuary',
+      type: 'FIELD_HOSPITAL',
+      population: 1200,
+      priority: 'CRITICAL',
+      needs: emptySupplies({ COLD_CHAIN_MEDS: 50, MEDICAL_KITS: 95, CLEAN_WATER: 100 }),
+      delivered: emptySupplies(),
+      depletionHoursLeft: 2.3,
+    },
+    {
+      id: 'HUB-2',
+      nodeId: 'N-H2',
+      name: 'Delta Town General Hospital',
+      type: 'FIELD_HOSPITAL',
+      population: 1950,
+      priority: 'CRITICAL',
+      needs: emptySupplies({ COLD_CHAIN_MEDS: 55, GENERATORS: 18, MEDICAL_KITS: 110 }),
+      delivered: emptySupplies(),
+      depletionHoursLeft: 3.1,
+    },
+    {
+      id: 'HUB-3',
+      nodeId: 'N-H3',
+      name: 'Downstream Evac Stadium',
+      type: 'EVAC_SHELTER',
+      population: 4100,
+      priority: 'CRITICAL',
+      needs: emptySupplies({ CLEAN_WATER: 220, MRE_RATIONS: 260, SHELTER_TARPS: 140 }),
+      delivered: emptySupplies(),
+      depletionHoursLeft: 4.0,
+    },
+    {
+      id: 'HUB-4',
+      nodeId: 'N-H4',
+      name: 'Highland Temple Shelter',
+      type: 'EVAC_SHELTER',
+      population: 2200,
+      priority: 'HIGH',
+      needs: emptySupplies({ MRE_RATIONS: 160, CLEAN_WATER: 130, SHELTER_TARPS: 90 }),
+      delivered: emptySupplies(),
+      depletionHoursLeft: 7.2,
+    },
+    {
+      id: 'HUB-5',
+      nodeId: 'N-H5',
+      name: 'North Bank Triage Camp',
+      type: 'TRIAGE_CENTER',
+      population: 880,
+      priority: 'HIGH',
+      needs: emptySupplies({ MEDICAL_KITS: 75, GENERATORS: 12, CLEAN_WATER: 80 }),
+      delivered: emptySupplies(),
+      depletionHoursLeft: 5.4,
+    },
+  ];
+
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const vehicles: Vehicle[] = [
+    makeVehicle('VEH-1', 'KAVERI-01', 'HEAVY_TRUCK', 'DEP-1', nodeMap.get('N-D1')!),
+    makeVehicle('VEH-2', 'KAVERI-02', 'HEAVY_TRUCK', 'DEP-2', nodeMap.get('N-D2')!),
+    makeVehicle('VEH-3', 'CRYO-R1', 'REEFER_VAN', 'DEP-3', nodeMap.get('N-D3')!),
+    makeVehicle('VEH-4', 'CRYO-R2', 'REEFER_VAN', 'DEP-3', nodeMap.get('N-D3')!),
+    makeVehicle('VEH-5', 'AMPHIB-R1', 'AMPHIBIOUS_CRAFT', 'DEP-4', nodeMap.get('N-D4')!),
+    makeVehicle('VEH-6', 'AMPHIB-R2', 'AMPHIBIOUS_CRAFT', 'DEP-2', nodeMap.get('N-D2')!),
+    makeVehicle('VEH-7', 'AMPHIB-R3', 'AMPHIBIOUS_CRAFT', 'DEP-1', nodeMap.get('N-D1')!),
+    makeVehicle('VEH-8', 'SKYBRIDGE-1', 'CARGO_UAV', 'DEP-4', nodeMap.get('N-D4')!),
+    makeVehicle('VEH-9', 'SKYBRIDGE-2', 'CARGO_UAV', 'DEP-4', nodeMap.get('N-D4')!),
+  ];
+
+  return {
+    id: 'river-dam-breach',
+    name: 'Kaveri Reservoir Breach // River Surge',
+    geoAnchor: SCENARIO_GEO_ANCHORS['river-dam-breach'],
+    nodes,
+    edges,
+    weatherCells,
+    depots,
+    hubs,
+    vehicles,
+  };
+}

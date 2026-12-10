@@ -103,6 +103,17 @@ export const AdminRankUpdateSchema = z.object({
   rankRole: z.enum(['FIELD_OFFICER', 'SENIOR_COORDINATOR', 'ADMIN', 'SUPREME_COMMANDER']),
 });
 
+export const ControlSchema = z.object({
+  running: z.boolean().optional(),
+  speedMultiplier: z.union([z.literal(1), z.literal(2), z.literal(5)]).optional(),
+  autonomyMode: z.enum(['AUTONOMOUS', 'SUPERVISED']).optional(),
+  stepTicks: z.number().int().min(1).max(10).optional(),
+});
+
+export const VehicleActionSchema = z.object({
+  action: z.enum(['REFUEL', 'RECALL']),
+});
+
 // Gemini Structured Output Schemas
 export const GeminiBriefingJsonSchema = z.object({
   headline: z.string().min(5),

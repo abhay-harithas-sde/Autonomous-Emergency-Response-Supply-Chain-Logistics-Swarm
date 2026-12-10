@@ -63,6 +63,9 @@ export const LandingPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-hidden flex flex-col">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <GovBanner />
 
       {/* Top Institutional Navbar */}
@@ -115,6 +118,7 @@ export const LandingPage: React.FC = () => {
         </div>
       </header>
 
+      <main id="main-content" tabIndex={-1} className="flex-1">
       {/* Hero Section */}
       <section className="relative max-w-7xl mx-auto w-full px-5 lg:px-10 pt-12 pb-14 border-b border-slate-800/80">
         <motion.div
@@ -281,6 +285,7 @@ export const LandingPage: React.FC = () => {
           ))}
         </div>
       </section>
+      </main>
 
       {/* Official Government Footer */}
       <footer className="border-t border-slate-800 bg-slate-900/70 px-5 lg:px-10 py-5 text-xs text-slate-400">

@@ -288,6 +288,7 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
 
         <div className="grid grid-cols-3 gap-1.5 text-[11px]">
           <select
+            aria-label="Select origin supply depot"
             value={fromNode}
             onChange={(e) => setFromNode(e.target.value)}
             className="bg-slate-950 border border-slate-700 rounded-md px-1.5 py-1 text-slate-100"
@@ -299,6 +300,7 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
             ))}
           </select>
           <select
+            aria-label="Select destination relief hub"
             value={toNode}
             onChange={(e) => setToNode(e.target.value)}
             className="bg-slate-950 border border-slate-700 rounded-md px-1.5 py-1 text-slate-100"
@@ -310,6 +312,7 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
             ))}
           </select>
           <select
+            aria-label="Select fleet vehicle for route analysis"
             value={vehicleId}
             onChange={(e) => setVehicleId(e.target.value)}
             className="bg-slate-950 border border-slate-700 rounded-md px-1.5 py-1 text-slate-100"

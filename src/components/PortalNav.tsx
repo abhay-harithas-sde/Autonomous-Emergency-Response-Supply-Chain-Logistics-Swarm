@@ -31,6 +31,9 @@ export const PortalNav: React.FC = () => {
 
   return (
     <div className="sticky top-0 z-40">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <GovBanner />
       <header className="bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
       <Link to="/" className="flex items-center gap-2.5">
@@ -45,13 +48,14 @@ export const PortalNav: React.FC = () => {
         </div>
       </Link>
 
-      <nav className="flex flex-wrap items-center gap-1.5">
+      <nav aria-label="Primary portal navigation" className="flex flex-wrap items-center gap-1.5">
         {navLinks.map((lnk) => {
           const active = location.pathname === lnk.to;
           return (
             <Link
               key={lnk.to}
               to={lnk.to}
+              aria-current={active ? 'page' : undefined}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition ${
                 active
                   ? 'bg-cyan-500/20 border border-cyan-500/40 text-cyan-200'

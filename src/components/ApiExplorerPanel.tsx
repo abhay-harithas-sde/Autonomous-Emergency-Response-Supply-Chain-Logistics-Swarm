@@ -6,10 +6,7 @@ import {
   Code2,
   Copy,
   Download,
-  ExternalLink,
   Globe,
-  Landmark,
-  Navigation2,
   Play,
   Radio,
   RefreshCw,
@@ -19,6 +16,7 @@ import {
   Sparkles,
   Wifi,
 } from 'lucide-react';
+import { NavicIndiaGovCard } from './NavicIndiaGovCard';
 
 interface ApiExplorerPanelProps {
   state: SimulationState;
@@ -385,98 +383,11 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
       </div>
 
       {/* NavIC (IRNSS), Google Maps & Indian Govt Disaster Feeds (Bhuvan + NDMA SACHET) */}
-      <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
-            <Landmark className="w-4 h-4 text-amber-400" />
-            NavIC PNT, Google Maps &amp; India Govt
-          </div>
-          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300">
-            {state.navicTelemetry?.coverageZone ?? 'PRIMARY_INDIA'}
-          </span>
-        </div>
-
-        {state.navicTelemetry && (
-          <div className="space-y-1.5">
-            <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
-              <div className="bg-slate-950 rounded p-1.5">
-                <div className="text-[9px] text-slate-400">NavIC LOCK</div>
-                <div className="font-mono font-bold text-cyan-300">
-                  {state.navicTelemetry.lockedCount}/{state.navicTelemetry.totalTracked} IRNSS
-                </div>
-              </div>
-              <div className="bg-slate-950 rounded p-1.5">
-                <div className="text-[9px] text-slate-400">PDOP</div>
-                <div className="font-mono font-bold text-slate-100">
-                  {state.navicTelemetry.pdopEstimate}
-                </div>
-              </div>
-              <div className="bg-slate-950 rounded p-1.5">
-                <div className="text-[9px] text-slate-400">L5+S ACC</div>
-                <div className="font-mono font-bold text-emerald-300">
-                  ±{state.navicTelemetry.nominalAccuracyMeters}m
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-1">
-              {state.navicTelemetry.satellites.map((sat) => (
-                <span
-                  key={sat.prn}
-                  title={`${sat.orbitType} ${sat.longitudeDeg}°E | El ${sat.elevationDeg}° Az ${sat.azimuthDeg}° (${sat.band})`}
-                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono border ${
-                    sat.locked
-                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                      : 'bg-slate-950 border-slate-800 text-slate-500'
-                  }`}
-                >
-                  {sat.prn} ({sat.elevationDeg}°)
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {(state.indiaGovTelemetry?.alerts ?? []).length > 0 && (
-          <div className="p-2 rounded-lg bg-slate-950/90 border border-slate-800 space-y-1 max-h-28 overflow-y-auto">
-            <div className="flex items-center justify-between text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
-              <span>NDMA SACHET Alerts</span>
-              <span className="font-mono text-[9px] text-emerald-300">
-                {state.indiaGovTelemetry!.sachetSource === 'NDMA_SACHET_LIVE' ? 'LIVE CAP' : 'STANDBY'}
-              </span>
-            </div>
-            {state.indiaGovTelemetry!.alerts.slice(0, 3).map((al) => (
-              <div key={al.identifier} className="text-[10px] text-slate-300 border-t border-slate-800/70 pt-1">
-                <div className="font-semibold text-slate-200 flex items-center justify-between gap-1">
-                  <span className="truncate">{al.disasterType} • {al.areaDescription}</span>
-                  <span className="text-amber-300 shrink-0">{al.severity}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={handleSyncIndiaGov}
-            disabled={syncingIndiaGov}
-            className="py-1.5 px-2 rounded-lg bg-amber-600/80 hover:bg-amber-500 disabled:opacity-50 text-slate-950 font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
-          >
-            <RefreshCw className={`w-3 h-3 ${syncingIndiaGov ? 'animate-spin' : ''}`} />
-            {syncingIndiaGov ? 'Syncing...' : 'Sync NDMA SACHET'}
-          </button>
-          <a
-            href={`https://www.google.com/maps/@?api=1&map_action=map&center=${state.geoAnchor.lat},${state.geoAnchor.lng}&zoom=${state.geoAnchor.zoom}&basemap=satellite`}
-            target="_blank"
-            rel="noreferrer"
-            className="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-semibold flex items-center justify-center gap-1"
-          >
-            <Navigation2 className="w-3 h-3 text-cyan-400" />
-            Google Maps
-            <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
-      </div>
+      <NavicIndiaGovCard
+        state={state}
+        syncingIndiaGov={syncingIndiaGov}
+        onSyncIndiaGov={handleSyncIndiaGov}
+      />
 
       {/* Interactive Developer API Portal & Multi-Language Samples */}
       <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">
@@ -497,6 +408,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
         </div>
 
         <select
+          aria-label="Select API endpoint to test"
           value={selectedEndpoint}
           onChange={(e) => setSelectedEndpoint(Number(e.target.value))}
           className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-100"
