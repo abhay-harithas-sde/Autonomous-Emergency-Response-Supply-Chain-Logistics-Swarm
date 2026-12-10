@@ -10,6 +10,38 @@ import { xyToLatLng } from '../../shared/scenarios';
 import { googleRoutesBreaker, indiaGovBreaker } from './resilience';
 import { fetchOsrmRoadGeometry, type OsrmGeometryResult } from './osrmIntegration';
 
+const ROUTE_CACHE_TTL_MS = 15 * 60_000;
+const ROUTE_CACHE_MAX_ENTRIES = 120;
+
+interface CachedRouteEntry {
+  expiresAt: number;
+  value: EnhancedRouteGeometry;
+}
+
+const roadGeometryCache = new Map<string, CachedRouteEntry>();
+
+/** Clears the cached road geometry entries (primarily for deterministic testing). */
+export function clearRouteGeometryCache(): void {
+  roadGeometryCache.clear();
+}
+
+/** Returns current route geometry LRU cache occupancy and capacity. */
+export function getRouteCacheStats(): { entries: number; maxEntries: number; ttlMs: number } {
+  return {
+    entries: roadGeometryCache.size,
+    maxEntries: ROUTE_CACHE_MAX_ENTRIES,
+    ttlMs: ROUTE_CACHE_TTL_MS,
+  };
+}
+
+function storeCachedGeometry(key: string, value: EnhancedRouteGeometry): void {
+  if (roadGeometryCache.size >= ROUTE_CACHE_MAX_ENTRIES) {
+    const oldestKey = roadGeometryCache.keys().next().value;
+    if (oldestKey) roadGeometryCache.delete(oldestKey);
+  }
+  roadGeometryCache.set(key, { expiresAt: Date.now() + ROUTE_CACHE_TTL_MS, value });
+}
+
 export const BHUVAN_WMS_ENDPOINT = 'https://bhuvan-vec1.nrsc.gov.in/bhuvan/wms';
 export const BHUVAN_BASE_LAYER = 'india4';
 export const BHUVAN_ROAD_LAYER = 'mmi:india_roads';
@@ -260,8 +292,16 @@ export async function fetchUnifiedRoadGeometry(
   fromNode: MapNode,
   toNode: MapNode,
   anchor: GeoAnchor
-): Promise<EnhancedRouteGeometry> {
+): Promise<EnhancedRouteGeometry & { cached?: boolean }> {
   const googleMapsDirUrl = buildGoogleMapsDirectionsUrl(fromNode, toNode, anchor);
+  const cacheKey = `${fromNode.id}->${toNode.id}:${anchor.lat.toFixed(3)},${anchor.lng.toFixed(3)}`;
+  const cached = roadGeometryCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached.value, cached: true };
+  }
+  if (cached) {
+    roadGeometryCache.delete(cacheKey);
+  }
   const googleKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
 
   if (googleKey && process.env.VITEST !== 'true') {
@@ -316,6 +356,7 @@ export async function fetchUnifiedRoadGeometry(
         },
         { retries: 1, baseDelayMs: 200 }
       );
+      storeCachedGeometry(cacheKey, result);
       return result;
     } catch {
       // Fall back to OSRM / Euclidean cleanly
@@ -323,11 +364,13 @@ export async function fetchUnifiedRoadGeometry(
   }
 
   const osrm = await fetchOsrmRoadGeometry(fromNode, toNode, anchor);
-  return {
+  const unified: EnhancedRouteGeometry = {
     ...osrm,
     routeProvider: osrm.source,
     googleMapsDirUrl,
   };
+  storeCachedGeometry(cacheKey, unified);
+  return unified;
 }
 
 function escapeXml(str: string): string {

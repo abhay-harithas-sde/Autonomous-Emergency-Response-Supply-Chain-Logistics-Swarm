@@ -1,5 +1,7 @@
 import { SimulationState, SUPPLY_META, SupplyType } from '../../shared/types';
 import { generateGeminiBriefingJson } from './geminiService';
+import { forecastIncomingCorridorHazards, type CorridorForecastHazard } from './swarmHazards';
+import { computeRouteComparison } from './swarmPlanner';
 
 export interface BriefingResponse {
   mode: 'GEMINI_AI' | 'SWARM_SYNTHESIS';
@@ -8,6 +10,7 @@ export interface BriefingResponse {
   summary: string;
   risks: string[];
   recommendations: string[];
+  stormForecast?: CorridorForecastHazard[];
 }
 
 export function buildDeterministicBriefing(
@@ -24,6 +27,12 @@ export function buildDeterministicBriefing(
   const offlineDepots = depots.filter((d) => !d.online);
   const activeOrders = orders.filter((o) => o.status === 'IN_TRANSIT' || o.status === 'REROUTED');
   const blockedOrders = orders.filter((o) => o.status === 'BLOCKED');
+  const stormForecast = forecastIncomingCorridorHazards(
+    state.nodes,
+    edges,
+    state.weatherCells,
+    15
+  ).slice(0, 4);
 
   const headline =
     blockedOrders.length > 0
@@ -56,10 +65,30 @@ export function buildDeterministicBriefing(
     }
   }
 
+  const onlineDepot = depots.find((d) => d.online);
+  const standbyUav = vehicles.find((v) => v.canFly && v.status === 'IDLE');
+  const routeComp =
+    topHub && onlineDepot
+      ? computeRouteComparison(
+          state.nodes,
+          edges,
+          vehicles,
+          onlineDepot.nodeId,
+          topHub.nodeId,
+          standbyUav?.id
+        )
+      : null;
+
   const risks: string[] = [];
   if (topHub && topNeedEntry) {
     risks.push(
       `${topHub.name} has ${topHub.depletionHoursLeft}h reserve remaining; highest deficit is ${topNeedEntry[1]} ${SUPPLY_META[topNeedEntry[0]].unit} of ${SUPPLY_META[topNeedEntry[0]].label}.`
+    );
+  }
+  if (stormForecast.length > 0) {
+    const nextStorm = stormForecast[0];
+    risks.push(
+      `15-Tick Storm Look-Ahead: Corridor ${nextStorm.from}↔${nextStorm.to} projected ${nextStorm.projectedStatus} in +${nextStorm.etaTicks} ticks (${nextStorm.hazardName}).`
     );
   }
   if (blockedCorridors.length > 0) {
@@ -83,6 +112,20 @@ export function buildDeterministicBriefing(
   }
 
   const recommendations: string[] = [];
+  if (routeComp && onlineDepot && topHub) {
+    const uavDelta =
+      routeComp.safeRoute.reachable && routeComp.uavRoute.reachable
+        ? Math.max(0, routeComp.safeRoute.etaMinutes - routeComp.uavRoute.etaMinutes)
+        : 0;
+    const vehicleLabel = standbyUav?.callsign ?? routeComp.vehicleCallsign;
+    recommendations.push(
+      `Dispatch (${vehicleLabel} -> ${onlineDepot.name} -> ${topHub.name}): Safe A* ETA ${
+        routeComp.safeRoute.reachable ? `${routeComp.safeRoute.etaMinutes}m` : 'BLOCKED'
+      } (${routeComp.safeRoute.safetyScore}% safety) vs UAV airlift ${routeComp.uavRoute.etaMinutes}m${
+        uavDelta > 0 ? ` (${uavDelta}m faster)` : ''
+      }.`
+    );
+  }
   if (isolatedNodes.length > 0 || blockedCorridors.length >= 4) {
     recommendations.push(
       'Prioritize CARGO_UAV and AMPHIBIOUS_CRAFT dispatches for coastal/ridge clinics with severed ground bridges.'
@@ -109,6 +152,7 @@ export function buildDeterministicBriefing(
     summary,
     risks,
     recommendations,
+    stormForecast,
   };
 }
 
@@ -117,6 +161,12 @@ export async function generateBriefing(
   question?: string,
   apiKey?: string
 ): Promise<BriefingResponse> {
+  const stormForecast = forecastIncomingCorridorHazards(
+    state.nodes,
+    state.edges,
+    state.weatherCells,
+    15
+  ).slice(0, 4);
   const parsed = await generateGeminiBriefingJson(state, question, apiKey);
   if (!parsed) {
     return buildDeterministicBriefing(state, question);
@@ -129,5 +179,6 @@ export async function generateBriefing(
     summary: parsed.summary,
     risks: parsed.risks.slice(0, 4),
     recommendations: parsed.recommendations.slice(0, 4),
+    stormForecast,
   };
 }

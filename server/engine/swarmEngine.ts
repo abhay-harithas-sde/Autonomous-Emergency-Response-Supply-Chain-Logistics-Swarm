@@ -15,7 +15,7 @@ import {
   SwarmMessage,
 } from '../../shared/types';
 import { computeNavicConstellationStatus } from './geoNavIntegrations';
-import { advanceWeatherCellsInPlace, evaluateNetworkHazards } from './swarmHazards';
+import { advanceWeatherCellsInPlace, evaluateNetworkHazards, forecastIncomingCorridorHazards } from './swarmHazards';
 import { computeMetricsSnapshot } from './swarmMetrics';
 import { applyChaosDisruption, type ChaosDisruptionEvent } from './swarmChaos';
 import {
@@ -23,7 +23,7 @@ import {
   executeDispatchCycle,
   rejectPendingDispatch,
 } from './swarmDispatch';
-import { advanceAllVehicles, executeVehicleCommand } from './swarmKinematics';
+import { advanceAllVehicles, executeVehicleCommand, preStageIdleUavs } from './swarmKinematics';
 import {
   computeRouteComparison,
   generateOrdersFromHubDeficits,
@@ -229,28 +229,7 @@ export class SwarmSimulationEngine {
 
     // 5. Pre-stage idle UAVs back to their home airstrip/depot for rapid air-bridge readiness
     if (this.state.tick % 4 === 0) {
-      for (const v of this.state.vehicles) {
-        if (v.canFly && v.status === 'IDLE') {
-          const homeDepot = this.state.depots.find((d) => d.id === v.homeDepotId && d.online);
-          const homeNode = homeDepot
-            ? this.state.nodes.find((n) => n.id === homeDepot.nodeId)
-            : undefined;
-          if (homeNode && v.currentNodeId !== homeNode.id) {
-            v.currentNodeId = homeNode.id;
-            v.x = homeNode.x;
-            v.y = homeNode.y;
-            v.fuelPct = 100;
-            this.logMessage(
-              'DISPATCH-FLT',
-              'ORCHESTRATOR-CMD',
-              'SYSTEM',
-              'info',
-              `UAV Pre-Staged: ${v.callsign}`,
-              `Repositioned idle ${v.callsign} back to ${homeDepot!.name} (100% battery) for rapid cold-chain sortie.`
-            );
-          }
-        }
-      }
+      preStageIdleUavs(this.state, (...args) => this.logMessage(...args));
     }
 
     this.recomputeMetrics(this.state.tick % 3 === 0);
@@ -505,6 +484,16 @@ export class SwarmSimulationEngine {
       fromNodeId,
       toNodeId,
       vehicleId
+    );
+  }
+
+  /** Forecasts open ground corridors projected to suffer storm impact over N ticks. */
+  public getStormForecast(lookaheadTicks = 15) {
+    return forecastIncomingCorridorHazards(
+      this.state.nodes,
+      this.state.edges,
+      this.state.weatherCells,
+      lookaheadTicks
     );
   }
 

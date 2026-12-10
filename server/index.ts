@@ -20,7 +20,7 @@ import {
 import { isSupabaseConfigured } from './utils/supabaseAdmin';
 import { attachCommanderUser, type AuthenticatedRequest } from './middleware/auth';
 import { validateBody } from './middleware/validate';
-import { errorHandler, securityHeaders } from './middleware/security';
+import { errorHandler, requestIdMiddleware, securityHeaders } from './middleware/security';
 import { DemoCodeRedeemSchema } from './validation/schemas';
 import { OPENAPI_SPEC } from './routes/openapiSpec';
 import { registerSimulationRoutes } from './routes/simulationRoutes';
@@ -92,6 +92,7 @@ app.use(
     },
   })
 );
+app.use(requestIdMiddleware);
 app.use(securityHeaders);
 app.use(
   cors({
@@ -156,6 +157,35 @@ function buildApiRouter(): Router {
       weatherSource: st.liveWeather?.source ?? 'SYNTHETIC_MODEL',
       supabaseConfigured: isSupabaseConfigured(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  router.get('/health/live', (_req, res) => {
+    res.json({
+      status: 'LIVE',
+      uptimeSeconds: Math.round((Date.now() - startedAtMs) / 1000),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  router.get('/health/ready', (_req, res) => {
+    const breakers = [
+      openMeteoBreaker.getStatus(),
+      geminiBreaker.getStatus(),
+      osrmBreaker.getStatus(),
+      satelliteBreaker.getStatus(),
+      indiaGovBreaker.getStatus(),
+      googleRoutesBreaker.getStatus(),
+    ];
+    const openBreakers = breakers.filter((b) => b.state === 'OPEN').map((b) => b.name);
+    const ready = openBreakers.length < 3;
+    res.status(ready ? 200 : 503).json({
+      ready,
+      status: ready ? 'READY' : 'DEGRADED',
+      supabaseConfigured: isSupabaseConfigured(),
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      openBreakers,
       timestamp: new Date().toISOString(),
     });
   });

@@ -8,6 +8,12 @@ export default defineConfig({
       include: ['server/**/*.ts', 'shared/**/*.ts'],
       exclude: ['shared/supabase.types.ts', '**/*.d.ts'],
       reporter: ['text', 'lcov'],
+      thresholds: {
+        lines: 80,
+        statements: 80,
+        functions: 75,
+        branches: 70,
+      },
     },
   },
 });

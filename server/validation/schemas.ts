@@ -130,6 +130,15 @@ export const GeminiDrillJsonSchema = z.object({
 });
 
 export const GeminiDrillEvalJsonSchema = z.object({
+  evidence_cited: z.array(z.string()).max(6).optional(),
+  dimension_scores: z
+    .object({
+      triage: z.number().min(0).max(10),
+      modal_matching: z.number().min(0).max(10),
+      hazard_routing: z.number().min(0).max(10),
+      clarity: z.number().min(0).max(10),
+    })
+    .optional(),
   score: z.number().min(0).max(10),
   result: z.enum(['Exceptional', 'Strong', 'Adequate', 'Needs Improvement']),
   correct_points: z.array(z.string()),

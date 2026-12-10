@@ -118,3 +118,64 @@ export function evaluateNetworkHazards(
 
   return { newlyBlocked, newlyCleared };
 }
+
+export interface CorridorForecastHazard {
+  edgeId: string;
+  from: string;
+  to: string;
+  etaTicks: number;
+  projectedStatus: 'BLOCKED' | 'CAUTION';
+  hazardName: string;
+  projectedImpact: number;
+}
+
+/**
+ * Projects active weather fronts forward along their (vx, vy) vectors
+ * to warn dispatchers of currently open corridors expected to flood or close.
+ */
+export function forecastIncomingCorridorHazards(
+  nodes: MapNode[],
+  edges: RoadEdge[],
+  weatherCells: WeatherCell[],
+  lookaheadTicks = 15
+): CorridorForecastHazard[] {
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const activeCells = weatherCells.filter((c) => c.active && (c.vx !== 0 || c.vy !== 0));
+  if (activeCells.length === 0 || lookaheadTicks < 1) return [];
+
+  const atRisk: CorridorForecastHazard[] = [];
+  for (const edge of edges) {
+    if (edge.roadType === 'AIR_CORRIDOR' || edge.status === 'BLOCKED') continue;
+    const n1 = nodeMap.get(edge.from);
+    const n2 = nodeMap.get(edge.to);
+    if (!n1 || !n2) continue;
+
+    let firstHit: CorridorForecastHazard | null = null;
+    for (let dt = 1; dt <= lookaheadTicks && !firstHit; dt++) {
+      for (const cell of activeCells) {
+        const px = Math.max(50, Math.min(950, cell.x + cell.vx * dt));
+        const py = Math.max(50, Math.min(590, cell.y + cell.vy * dt));
+        const dist = pointToSegmentDist(px, py, n1.x, n1.y, n2.x, n2.y);
+        if (dist <= cell.radius * 1.15) {
+          const proximity = Math.max(0, 1 - dist / (cell.radius * 1.15));
+          const impact = proximity * (cell.severity / 5) * (0.45 + edge.floodRisk * 0.75);
+          if (impact >= 0.18 && (edge.status === 'OPEN' || impact >= 0.42)) {
+            firstHit = {
+              edgeId: edge.id,
+              from: edge.from,
+              to: edge.to,
+              etaTicks: dt,
+              projectedStatus: impact >= 0.42 ? 'BLOCKED' : 'CAUTION',
+              hazardName: cell.name,
+              projectedImpact: Number(impact.toFixed(2)),
+            };
+            break;
+          }
+        }
+      }
+    }
+    if (firstHit) atRisk.push(firstHit);
+  }
+
+  return atRisk.sort((a, b) => a.etaTicks - b.etaTicks || b.projectedImpact - a.projectedImpact);
+}

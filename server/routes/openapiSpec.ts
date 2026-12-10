@@ -9,6 +9,9 @@ export const OPENAPI_SPEC = {
   },
   paths: {
     '/api/v1/health': { get: { summary: 'System health & simulation heartbeat' } },
+    '/api/v1/health/live': { get: { summary: 'Process liveness probe with uptime telemetry' } },
+    '/api/v1/health/ready': { get: { summary: 'Service readiness probe & circuit breaker quorum' } },
+    '/api/v1/storm-forecast': { get: { summary: '15-tick predictive storm corridor look-ahead forecast' } },
     '/api/v1/system/resilience': { get: { summary: 'Circuit breaker & system health telemetry' } },
     '/api/v1/system/config-status': { get: { summary: 'Supabase & Gemini integration readiness' } },
     '/api/v1/state': { get: { summary: 'Full multi-agent simulation snapshot' } },

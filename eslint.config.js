@@ -35,6 +35,13 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-explicit-any': 'error',
+      'max-lines': ['error', { max: 500, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
+    files: ['shared/supabase.types.ts', 'tests/**/*.ts'],
+    rules: {
+      'max-lines': 'off',
     },
   }
 );

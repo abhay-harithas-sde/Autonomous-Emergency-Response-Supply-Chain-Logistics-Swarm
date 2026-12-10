@@ -7,6 +7,16 @@ import type {
   MissionNoteRecord,
   SavedMissionRecord,
 } from './persistenceTypes';
+import {
+  mapDrillRow,
+  mapMissionRow,
+  mapNoteRow,
+  mapProfileRow,
+  type SupabaseDrillRow,
+  type SupabaseMissionRow,
+  type SupabaseNoteRow,
+  type SupabaseProfileRow,
+} from './persistenceMappers';
 
 export type {
   CommanderDrillRecord,
@@ -30,18 +40,7 @@ class HybridPersistenceStore {
     if (sb) {
       const { data } = await sb.from('profiles').select('*').eq('id', userId).maybeSingle();
       if (data) {
-        return {
-          id: data.id,
-          fullName: data.full_name,
-          email: data.email ?? email,
-          agency: data.agency ?? 'Emergency Response Ops',
-          experienceLevel: data.experience_level ?? 'Senior Coordinator',
-          preferredScenario: data.preferred_scenario ?? 'coastal-cyclone',
-          defaultAutonomyMode: data.default_autonomy_mode ?? 'AUTONOMOUS',
-          alertThresholdHours: Number(data.alert_threshold_hours ?? 3.0),
-          onboardingCompleted: Boolean(data.onboarding_completed),
-          updatedAt: data.updated_at ?? new Date().toISOString(),
-        };
+        return mapProfileRow(data as SupabaseProfileRow, email);
       }
     }
 
@@ -167,20 +166,7 @@ class HybridPersistenceStore {
         .eq('user_id', userId)
         .order('created_at', { ascending: false });
       if (data) {
-        return data.map((row) => ({
-          id: row.id,
-          userId: row.user_id,
-          title: row.title,
-          scenarioId: row.scenario_id,
-          simTimeLabel: row.sim_time_label,
-          fulfillmentPct: row.fulfillment_pct,
-          activeConvoys: row.active_convoys,
-          reroutesExecuted: row.reroutes_executed,
-          populationServed: row.population_served,
-          isFavourite: Boolean(row.is_favourite),
-          isArchived: Boolean(row.is_archived),
-          createdAt: row.created_at,
-        }));
+        return (data as SupabaseMissionRow[]).map(mapMissionRow);
       }
     }
     return this.missions.filter((m) => m.userId === userId);
@@ -207,20 +193,7 @@ class HybridPersistenceStore {
         .maybeSingle();
 
       if (data) {
-        return {
-          id: data.id,
-          userId: data.user_id,
-          title: data.title,
-          scenarioId: data.scenario_id,
-          simTimeLabel: data.sim_time_label,
-          fulfillmentPct: data.fulfillment_pct,
-          activeConvoys: data.active_convoys,
-          reroutesExecuted: data.reroutes_executed,
-          populationServed: data.population_served,
-          isFavourite: Boolean(data.is_favourite),
-          isArchived: Boolean(data.is_archived),
-          createdAt: data.created_at,
-        };
+        return mapMissionRow(data as SupabaseMissionRow);
       }
     }
 
@@ -313,25 +286,7 @@ class HybridPersistenceStore {
         .eq('user_id', userId)
         .maybeSingle();
       if (data) {
-        return {
-          id: data.id,
-          userId: data.user_id,
-          scenarioId: data.scenario_id,
-          title: data.title,
-          dilemmaPrompt: data.dilemma_prompt,
-          constraints: data.constraints ?? [],
-          expectedPoints: data.expected_points ?? [],
-          userResponse: data.user_response ?? undefined,
-          score: data.score ?? undefined,
-          resultTier: data.result_tier ?? undefined,
-          feedback: data.feedback ?? undefined,
-          correctPoints: data.correct_points ?? undefined,
-          missingPoints: data.missing_points ?? undefined,
-          improvedResponse: data.improved_response ?? undefined,
-          status: data.status,
-          source: 'GEMINI_AI',
-          createdAt: data.created_at,
-        };
+        return mapDrillRow(data as SupabaseDrillRow);
       }
     }
     return null;
@@ -414,24 +369,10 @@ class HybridPersistenceStore {
         .eq('user_id', userId)
         .order('created_at', { ascending: false });
       if (data) {
-        return data.map((d) => ({
-          id: d.id,
-          userId: d.user_id,
-          scenarioId: d.scenario_id,
-          title: d.title,
-          dilemmaPrompt: d.dilemma_prompt,
-          constraints: d.constraints ?? [],
-          userResponse: d.user_response ?? undefined,
-          score: d.score ?? undefined,
-          resultTier: d.result_tier ?? undefined,
-          feedback: d.feedback ?? undefined,
-          correctPoints: d.correct_points ?? undefined,
-          missingPoints: d.missing_points ?? undefined,
-          improvedResponse: d.improved_response ?? undefined,
-          status: d.status,
-          source: 'GEMINI_AI' as const,
-          createdAt: d.created_at,
-        }));
+        return (data as SupabaseDrillRow[]).map((d) => {
+          const { expectedPoints: _hidden, ...safe } = mapDrillRow(d);
+          return safe;
+        });
       }
     }
 
@@ -480,14 +421,7 @@ class HybridPersistenceStore {
         .eq('user_id', userId)
         .order('created_at', { ascending: false });
       if (data) {
-        return data.map((r) => ({
-          id: r.id,
-          userId: r.user_id,
-          scenarioId: r.scenario_id,
-          noteText: r.note_text,
-          noteType: r.note_type,
-          createdAt: r.created_at,
-        }));
+        return (data as SupabaseNoteRow[]).map(mapNoteRow);
       }
     }
     return this.notes.filter((n) => n.userId === userId);

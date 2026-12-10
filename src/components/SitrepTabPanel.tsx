@@ -3,6 +3,15 @@ import { useAuth } from '../context/AuthContext';
 import { AgentId, SimulationState } from '@shared/types';
 import { Activity, KeyRound, Sparkles } from 'lucide-react';
 
+interface StormForecastEntry {
+  edgeId: string;
+  from: string;
+  to: string;
+  etaTicks: number;
+  projectedStatus: 'BLOCKED' | 'CAUTION';
+  hazardName: string;
+}
+
 interface BriefingData {
   mode: 'GEMINI_AI' | 'SWARM_SYNTHESIS';
   generatedAt: string;
@@ -10,6 +19,7 @@ interface BriefingData {
   summary: string;
   risks: string[];
   recommendations: string[];
+  stormForecast?: StormForecastEntry[];
 }
 
 interface SitrepTabPanelProps {
@@ -205,6 +215,23 @@ export const SitrepTabPanel: React.FC<SitrepTabPanelProps> = ({ state }) => {
                     <li key={i}>{r}</li>
                   ))}
                 </ul>
+              </div>
+            )}
+            {briefing.stormForecast && briefing.stormForecast.length > 0 && (
+              <div className="pt-1 border-t border-slate-800/80 space-y-1">
+                <div className="text-[10px] font-semibold text-amber-300 uppercase">
+                  15-Tick Predictive Storm Watch
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {briefing.stormForecast.slice(0, 3).map((sf) => (
+                    <span
+                      key={sf.edgeId}
+                      className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200 font-mono"
+                    >
+                      {sf.from}↔{sf.to} ({sf.projectedStatus} +{sf.etaTicks}t)
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
           </div>

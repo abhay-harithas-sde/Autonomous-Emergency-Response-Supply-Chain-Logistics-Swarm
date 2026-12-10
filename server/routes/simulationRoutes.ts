@@ -97,6 +97,21 @@ export function registerSimulationRoutes(router: Router, ctx: ApiRouteContext): 
     res.json(getEngineForReq(req).analyzeRoute(from, to, vehicleId));
   });
 
+  router.get('/storm-forecast', (req: AuthenticatedRequest, res) => {
+    const rawTicks = Number(req.query.ticks ?? 15);
+    const lookaheadTicks = Number.isFinite(rawTicks)
+      ? Math.max(1, Math.min(30, Math.round(rawTicks)))
+      : 15;
+    const eng = getEngineForReq(req);
+    const st = eng.getState();
+    res.json({
+      scenarioId: st.scenarioId,
+      simTimeLabel: st.simTimeLabel,
+      lookaheadTicks,
+      atRiskCorridors: eng.getStormForecast(lookaheadTicks),
+    });
+  });
+
   router.get('/routes/geometry', async (req: AuthenticatedRequest, res) => {
     const from = String(req.query.from || '');
     const to = String(req.query.to || '');

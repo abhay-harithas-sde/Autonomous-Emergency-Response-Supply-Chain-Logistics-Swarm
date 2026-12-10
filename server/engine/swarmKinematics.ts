@@ -284,3 +284,29 @@ export function executeVehicleCommand(
     { relatedVehicleId: vehicle.id }
   );
 }
+
+/** Pre-stages idle UAVs back to their home airstrip or depot for rapid air-bridge readiness. */
+export function preStageIdleUavs(state: SimulationState, log: LogSwarmMessageFn): void {
+  for (const v of state.vehicles) {
+    if (v.canFly && v.status === 'IDLE') {
+      const homeDepot = state.depots.find((d) => d.id === v.homeDepotId && d.online);
+      const homeNode = homeDepot
+        ? state.nodes.find((n) => n.id === homeDepot.nodeId)
+        : undefined;
+      if (homeNode && v.currentNodeId !== homeNode.id) {
+        v.currentNodeId = homeNode.id;
+        v.x = homeNode.x;
+        v.y = homeNode.y;
+        v.fuelPct = 100;
+        log(
+          'DISPATCH-FLT',
+          'ORCHESTRATOR-CMD',
+          'SYSTEM',
+          'info',
+          `UAV Pre-Staged: ${v.callsign}`,
+          `Repositioned idle ${v.callsign} back to ${homeDepot!.name} (100% battery) for rapid cold-chain sortie.`
+        );
+      }
+    }
+  }
+}

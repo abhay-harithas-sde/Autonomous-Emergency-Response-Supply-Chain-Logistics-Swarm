@@ -2,6 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 import type { ZodSchema } from 'zod';
 import { SimulationState } from '../../shared/types';
 import { geminiBreaker } from './resilience';
+import { forecastIncomingCorridorHazards } from './swarmHazards';
+import { computeRouteComparison } from './swarmPlanner';
 import {
   GeminiBriefingJsonSchema,
   GeminiDrillEvalJsonSchema,
@@ -20,7 +22,8 @@ const SYSTEM_INSTRUCTION = [
 async function callGeminiStructured<T>(
   prompt: string,
   schema: ZodSchema<T>,
-  customApiKey?: string
+  customApiKey?: string,
+  temperature = 0.25
 ): Promise<T | null> {
   const apiKey = customApiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -37,7 +40,7 @@ async function callGeminiStructured<T>(
             config: {
               systemInstruction: SYSTEM_INSTRUCTION,
               responseMimeType: 'application/json',
-              temperature: 0.25,
+              temperature,
             },
           });
           return response.text ?? '';
@@ -78,6 +81,26 @@ export async function generateGeminiBriefingJson(
   question?: string,
   customApiKey?: string
 ) {
+  const topHub = [...state.hubs].sort((a, b) => a.depletionHoursLeft - b.depletionHoursLeft)[0];
+  const onlineDepot = state.depots.find((d) => d.online);
+  const routeComparison =
+    topHub && onlineDepot
+      ? computeRouteComparison(
+          state.nodes,
+          state.edges,
+          state.vehicles,
+          onlineDepot.nodeId,
+          topHub.nodeId
+        )
+      : null;
+
+  const incomingHazards = forecastIncomingCorridorHazards(
+    state.nodes,
+    state.edges,
+    state.weatherCells,
+    15
+  ).slice(0, 4);
+
   const compactContext = {
     scenario: state.scenarioName,
     simTime: state.simTimeLabel,
@@ -85,22 +108,41 @@ export async function generateGeminiBriefingJson(
     blockedEdges: state.edges
       .filter((e) => e.status === 'BLOCKED')
       .map((e) => ({ id: e.id, from: e.from, to: e.to, reason: e.hazardReason })),
+    stormForecast15Ticks: incomingHazards,
+    priorityCorridorComparison: routeComparison
+      ? {
+          depot: onlineDepot?.name,
+          hub: topHub?.name,
+          safeGroundEtaMin: routeComparison.safeRoute.reachable
+            ? routeComparison.safeRoute.etaMinutes
+            : null,
+          safeSafetyScore: routeComparison.safeRoute.safetyScore,
+          uavEtaMin: routeComparison.uavRoute.reachable
+            ? routeComparison.uavRoute.etaMinutes
+            : null,
+          blockedOnShortestPath: routeComparison.blockedOnDirect,
+        }
+      : null,
     hubs: state.hubs.map((h) => ({
       name: h.name,
       priority: h.priority,
       depletionHoursLeft: h.depletionHoursLeft,
       needs: h.needs,
     })),
+    idleFleet: state.vehicles
+      .filter((v) => v.status === 'IDLE')
+      .map((v) => ({ callsign: v.callsign, type: v.type })),
     offlineDepots: state.depots.filter((d) => !d.online).map((d) => d.name),
   };
 
   const prompt = [
     question ? `Operator question: ${question}` : 'Provide an executive tactical SITREP.',
     'Required JSON keys: { "headline": string, "summary": string, "risks": string[], "recommendations": string[] }',
+    'Include quantified ETA/safety deltas, storm forecast look-ahead risks, and concrete (Vehicle -> Depot -> Hub) recommendations.',
     `Telemetry: ${JSON.stringify(compactContext)}`,
   ].join('\n');
 
-  return callGeminiStructured(prompt, GeminiBriefingJsonSchema, customApiKey);
+  return callGeminiStructured(prompt, GeminiBriefingJsonSchema, customApiKey, 0.2);
 }
 
 export async function generateCrisisDrillContent(
@@ -163,16 +205,18 @@ export async function evaluateCrisisDrillAnswer(
   customApiKey?: string
 ) {
   const prompt = [
-    'Evaluate the emergency logistics commander response.',
-    'Weights: Triage Accuracy 40%, Modal/Cold-Chain Matching 25%, Hazard Routing 25%, Clarity 10%.',
+    'Evaluate the emergency logistics commander response using CoT Evidence-First calibration.',
+    'Step 1: Populate evidence_cited first by quoting or referencing concrete operational details present or absent in the Commander Response before assigning numeric scores.',
+    'Step 2: Score each dimension independently (0-10): Triage Accuracy 40%, Modal/Cold-Chain Matching 25%, Hazard Routing 25%, Clarity 10%.',
+    'Anchor Tiers: Exceptional (9.0-10.0) = explicit triage ordering + correct cold-chain UAV/amphibious matching + concrete detour/contingency; Strong (7.0-8.9) = solid multi-modal dispatch with minor detail gaps; Adequate (5.0-6.9) = partial triage or routing plan missing critical asset constraints; Needs Improvement (<5.0) = unsafe or ungrounded plan.',
     `Drill: ${input.title}`,
     `Dilemma: ${input.dilemmaPrompt}`,
     `Expected Points: ${JSON.stringify(input.expectedPoints)}`,
     `Commander Response: ${input.userResponse}`,
-    'Required JSON: { "score": number (0-10), "result": "Exceptional"|"Strong"|"Adequate"|"Needs Improvement", "correct_points": string[], "missing_points": string[], "feedback": string, "improved_answer": string, "follow_up_question": string }',
+    'Required JSON: { "evidence_cited": string[], "dimension_scores": { "triage": number, "modal_matching": number, "hazard_routing": number, "clarity": number }, "score": number (0-10), "result": "Exceptional"|"Strong"|"Adequate"|"Needs Improvement", "correct_points": string[], "missing_points": string[], "feedback": string, "improved_answer": string, "follow_up_question": string }',
   ].join('\n');
 
-  const aiOut = await callGeminiStructured(prompt, GeminiDrillEvalJsonSchema, customApiKey);
+  const aiOut = await callGeminiStructured(prompt, GeminiDrillEvalJsonSchema, customApiKey, 0.1);
   if (aiOut) {
     return { source: 'GEMINI_AI' as const, ...aiOut };
   }

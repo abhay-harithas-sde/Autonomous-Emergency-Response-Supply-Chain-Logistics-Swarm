@@ -1,4 +1,13 @@
+import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
+
+/** Propagates or mints a per-request correlation identifier in X-Request-Id. */
+export function requestIdMiddleware(req: Request, res: Response, next: NextFunction): void {
+  const incoming = req.header('x-request-id')?.trim();
+  const requestId = incoming && incoming.length <= 128 ? incoming : crypto.randomUUID();
+  res.setHeader('X-Request-Id', requestId);
+  next();
+}
 
 /** Sets defensive HTTP security and privacy response headers. */
 export function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
