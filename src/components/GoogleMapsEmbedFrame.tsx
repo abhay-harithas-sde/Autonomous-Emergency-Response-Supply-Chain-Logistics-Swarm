@@ -20,7 +20,7 @@ export const GoogleMapsEmbedFrame: React.FC<GoogleMapsEmbedFrameProps> = ({
     ? `https://www.google.com/maps/embed/v1/view?key=${encodeURIComponent(
         apiKey
       )}&center=${anchor.lat},${anchor.lng}&zoom=${anchor.zoom}&maptype=satellite`
-    : `https://www.google.com/maps?q=${anchor.lat},${anchor.lng}&z=${anchor.zoom}&t=k&output=embed`;
+    : `https://maps.google.com/maps?q=${anchor.lat},${anchor.lng}&z=${anchor.zoom}&t=k&output=embed`;
 
   const externalUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${anchor.lat},${anchor.lng}&zoom=${anchor.zoom}&basemap=satellite`;
 

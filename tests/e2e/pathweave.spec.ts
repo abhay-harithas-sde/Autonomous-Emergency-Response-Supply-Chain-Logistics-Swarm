@@ -153,6 +153,27 @@ test.describe('PathWeave Core Portal, Security, Accessibility & Dashboard E2E', 
     const engine = new SwarmSimulationEngine('coastal-cyclone');
     const initialState = engine.getState();
 
+    // Keep E2E deterministic across offline sandboxes and public CI runners (avoid X-Frame-Options / tile rate limits)
+    const transparentPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    await page.route(
+      /^https:\/\/(.*\.(basemaps\.cartocdn\.com|tile\.openstreetmap\.org|arcgisonline\.com|rainviewer\.com|nrsc\.gov\.in)|((www|maps)\.google\.com\/maps))/,
+      async (route) => {
+        const url = route.request().url();
+        if (url.includes('google.com/maps')) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'text/html',
+            body: '<!doctype html><html lang="en"><head><title>Google Maps Preview</title></head><body><p>Mock Maps Embed</p></body></html>',
+          });
+          return;
+        }
+        await route.fulfill({ status: 200, contentType: 'image/png', body: transparentPng });
+      }
+    );
+
     await page.route('**/api/v1/**', async (route) => {
       const url = route.request().url();
       if (url.includes('/api/v1/stream')) {
