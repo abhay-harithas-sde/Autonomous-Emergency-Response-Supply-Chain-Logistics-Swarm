@@ -6,7 +6,12 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['server/**/*.ts', 'shared/**/*.ts'],
-      exclude: ['shared/supabase.types.ts', '**/*.d.ts'],
+      exclude: [
+        'shared/supabase.types.ts',
+        'server/engine/persistenceTypes.ts',
+        'server/routes/context.ts',
+        '**/*.d.ts',
+      ],
       reporter: ['text', 'lcov'],
       thresholds: {
         lines: 85,

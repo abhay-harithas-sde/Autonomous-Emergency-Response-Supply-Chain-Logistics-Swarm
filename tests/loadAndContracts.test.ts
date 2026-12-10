@@ -189,12 +189,33 @@ describe('Load Testing, API Contracts, Env Parity & Full-Feature Verification', 
       });
       expect(drillEval.status).toBe(200);
 
+      const duplicateEval = await fetch(`${base}/api/v1/drills/evaluate`, {
+        method: 'POST',
+        headers: authJson,
+        body: JSON.stringify({ drillId: drill.id, userResponse: 'Duplicate attempt test response.' }),
+      });
+      expect(duplicateEval.status).toBe(409);
+
+      const missingEval = await fetch(`${base}/api/v1/drills/evaluate`, {
+        method: 'POST',
+        headers: authJson,
+        body: JSON.stringify({ drillId: 'nonexistent-drill-id', userResponse: 'Missing drill test.' }),
+      });
+      expect(missingEval.status).toBe(404);
+
       const planRes = await fetch(`${base}/api/v1/missions/plan`, {
         method: 'POST',
         headers: authJson,
         body: JSON.stringify({ days: 4 }),
       });
       expect(planRes.status).toBe(200);
+
+      const profUp = await fetch(`${base}/api/v1/profile`, {
+        method: 'PUT',
+        headers: authJson,
+        body: JSON.stringify({ fullName: 'Lead Coordinator', alertThresholdHours: 4 }),
+      });
+      expect(profUp.status).toBe(200);
 
       const missionSave = await fetch(`${base}/api/v1/missions`, {
         method: 'POST',
@@ -203,6 +224,30 @@ describe('Load Testing, API Contracts, Env Parity & Full-Feature Verification', 
       });
       expect(missionSave.status).toBe(201);
       const savedMission = (await missionSave.json()) as { id: string };
+
+      const missionPatchMissing = await fetch(`${base}/api/v1/missions/missing-id-000`, {
+        method: 'PATCH',
+        headers: authJson,
+        body: JSON.stringify({ isFavourite: true }),
+      });
+      expect(missionPatchMissing.status).toBe(404);
+
+      const missionPatchOk = await fetch(`${base}/api/v1/missions/${savedMission.id}`, {
+        method: 'PATCH',
+        headers: authJson,
+        body: JSON.stringify({ isFavourite: true }),
+      });
+      expect(missionPatchOk.status).toBe(200);
+
+      const handoffsRes = await fetch(`${base}/api/v1/federation/handoffs`, { headers: authJson });
+      expect(handoffsRes.status).toBe(200);
+      const hookPreview = await fetch(
+        `${base}/api/v1/federation/webhook-preview?eventType=ISOLATED_CORRIDOR_ALERT`,
+        { headers: authJson }
+      );
+      expect(hookPreview.status).toBe(200);
+      const listNotesRes = await fetch(`${base}/api/v1/notes`, { headers: authJson });
+      expect(listNotesRes.status).toBe(200);
 
       const noteSave = await fetch(`${base}/api/v1/notes`, {
         method: 'POST',
