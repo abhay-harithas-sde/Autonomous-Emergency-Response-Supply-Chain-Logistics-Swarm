@@ -15,7 +15,13 @@ import {
   SwarmMessage,
 } from '../../shared/types';
 import { computeNavicConstellationStatus } from './geoNavIntegrations';
-import { advanceWeatherCellsInPlace, evaluateNetworkHazards, forecastIncomingCorridorHazards } from './swarmHazards';
+import { federationLedger } from './federationLedger';
+import {
+  advanceWeatherCellsInPlace,
+  evaluateNetworkHazards,
+  forecastIncomingCorridorHazards,
+  fuseExternalHazardsIntoCorridors,
+} from './swarmHazards';
 import { computeMetricsSnapshot } from './swarmMetrics';
 import { applyChaosDisruption, type ChaosDisruptionEvent } from './swarmChaos';
 import {
@@ -141,6 +147,7 @@ export class SwarmSimulationEngine {
     this.state = this.createInitialState(scenarioId);
     this.state.autonomyMode = prevMode;
     this.bootstrapInitialTriage();
+    federationLedger.append('OPERATOR', 'SCENARIO_RESET', scenarioId, `Reset theater to ${scenarioId}`);
     this.emit();
     return this.getState();
   }
@@ -356,6 +363,7 @@ export class SwarmSimulationEngine {
       evaluateWeatherImpact: (announce) => this.evaluateWeatherImpact(announce),
       generateOrdersFromHubs: () => this.generateOrdersFromHubs(),
     });
+    federationLedger.append('OPERATOR', `CHAOS_${event.type}`, this.state.scenarioId, JSON.stringify(event));
     this.runDispatchCycle();
     this.recomputeMetrics(true);
     this.emit();
@@ -390,6 +398,7 @@ export class SwarmSimulationEngine {
 
   public applyLiveSatellite(sat: LiveSatelliteTelemetry, announce = true): SimulationState {
     this.state.satelliteTelemetry = sat;
+    fuseExternalHazardsIntoCorridors(this.state.edges, this.state.indiaGovTelemetry, sat);
     if (announce) {
       this.logMessage(
         'SENTINEL-WX',
@@ -407,6 +416,7 @@ export class SwarmSimulationEngine {
   public applyIndiaGovAlerts(indiaGov: IndiaGovTelemetry, announce = true): SimulationState {
     this.state.indiaGovTelemetry = indiaGov;
     this.state.navicTelemetry = computeNavicConstellationStatus(this.state.geoAnchor);
+    fuseExternalHazardsIntoCorridors(this.state.edges, indiaGov, this.state.satelliteTelemetry);
     if (announce && indiaGov.alerts.length > 0) {
       const top = indiaGov.alerts[0];
       this.logMessage(

@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { GovBanner } from './GovBanner';
+import { NetworkBadge } from './NetworkBadge';
 import { ThemeToggle } from './ThemeToggle';
 import {
   Activity,
@@ -68,6 +69,7 @@ export const PortalNav: React.FC = () => {
           );
         })}
 
+        <NetworkBadge />
         <ThemeToggle />
         {user ? (
           <div className="flex items-center gap-2 ml-1">

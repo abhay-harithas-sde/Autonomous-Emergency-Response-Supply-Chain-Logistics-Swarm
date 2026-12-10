@@ -27,6 +27,9 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/v1/orders', desc: 'List all triaged, active, and delivered orders' },
   { method: 'GET', path: '/api/v1/vehicles', desc: 'Live fleet GPS positions & cargo manifests' },
   { method: 'GET', path: '/api/v1/audit', desc: 'Structured swarm & operator audit trail' },
+  { method: 'GET', path: '/api/v1/audit/verify', desc: 'Verify cryptographic SHA-256 audit hash chain' },
+  { method: 'GET', path: '/api/v1/federation/handoffs', desc: 'Cross-theater mutual-aid transfer proposals' },
+  { method: 'GET', path: '/api/v1/federation/webhook-preview', desc: 'Signed NDMA CAP civil-defense webhook payload' },
   { method: 'GET', path: '/api/v1/openapi.json', desc: 'OpenAPI 3.0.3 schema specification' },
 ] as const;
 

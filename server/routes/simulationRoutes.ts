@@ -201,8 +201,44 @@ export function registerSimulationRoutes(router: Router, ctx: ApiRouteContext): 
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
+    let lastScenarioId: string | null = null;
+    let lastMsgId: string | null = null;
+
     const sendState = (state: ReturnType<SwarmSimulationEngine['getState']>) => {
-      res.write(`data: ${JSON.stringify(state)}\n\n`);
+      if (lastScenarioId !== state.scenarioId) {
+        lastScenarioId = state.scenarioId;
+        lastMsgId = state.messages[0]?.id ?? null;
+        res.write(`data: ${JSON.stringify(state)}\n\n`);
+        return;
+      }
+
+      const newMessages: typeof state.messages = [];
+      for (const m of state.messages) {
+        if (m.id === lastMsgId) break;
+        newMessages.push(m);
+      }
+      lastMsgId = state.messages[0]?.id ?? lastMsgId;
+
+      const deltaPayload = {
+        kind: 'delta' as const,
+        scenarioId: state.scenarioId,
+        tick: state.tick,
+        simTimeLabel: state.simTimeLabel,
+        running: state.running,
+        speedMultiplier: state.speedMultiplier,
+        autonomyMode: state.autonomyMode,
+        metrics: state.metrics,
+        vehicles: state.vehicles,
+        edges: state.edges,
+        hubs: state.hubs,
+        depots: state.depots,
+        weatherCells: state.weatherCells,
+        orders: state.orders,
+        pendingDecisions: state.pendingDecisions,
+        newMessages,
+        telemetry: state.telemetry,
+      };
+      res.write(`data: ${JSON.stringify(deltaPayload)}\n\n`);
     };
 
     ctx.incrementSseSubscribers(1);

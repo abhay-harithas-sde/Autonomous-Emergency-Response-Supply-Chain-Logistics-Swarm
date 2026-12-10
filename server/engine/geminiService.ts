@@ -19,6 +19,23 @@ const SYSTEM_INSTRUCTION = [
   '3. Return strictly valid JSON matching the exact schema requested.',
 ].join('\n');
 
+type BriefingJson = ReturnType<(typeof GeminiBriefingJsonSchema)['parse']>;
+const BRIEFING_CACHE_TTL_MS = 30_000;
+const BRIEFING_CACHE_MAX = 60;
+const briefingCache = new Map<string, { expiresAt: number; data: BriefingJson }>();
+let briefingCacheHits = 0;
+
+/** Clears cached Gemini SITREP responses (primarily for tests). */
+export function clearBriefingCache(): void {
+  briefingCache.clear();
+  briefingCacheHits = 0;
+}
+
+/** Returns LLM semantic briefing cache metrics. */
+export function getBriefingCacheStats(): { entries: number; hits: number; ttlMs: number } {
+  return { entries: briefingCache.size, hits: briefingCacheHits, ttlMs: BRIEFING_CACHE_TTL_MS };
+}
+
 async function callGeminiStructured<T>(
   prompt: string,
   schema: ZodSchema<T>,
@@ -142,7 +159,24 @@ export async function generateGeminiBriefingJson(
     `Telemetry: ${JSON.stringify(compactContext)}`,
   ].join('\n');
 
-  return callGeminiStructured(prompt, GeminiBriefingJsonSchema, customApiKey, 0.2);
+  const tickBucket = Math.floor(state.tick / 3);
+  const normQ = (question ?? 'default').trim().toLowerCase().slice(0, 120);
+  const cacheKey = `${state.scenarioId}:${tickBucket}:${normQ}`;
+  const cached = !customApiKey ? briefingCache.get(cacheKey) : undefined;
+  if (cached && cached.expiresAt > Date.now()) {
+    briefingCacheHits += 1;
+    return cached.data;
+  }
+
+  const out = await callGeminiStructured(prompt, GeminiBriefingJsonSchema, customApiKey, 0.2);
+  if (out && !customApiKey) {
+    if (briefingCache.size >= BRIEFING_CACHE_MAX) {
+      const oldest = briefingCache.keys().next().value;
+      if (oldest) briefingCache.delete(oldest);
+    }
+    briefingCache.set(cacheKey, { expiresAt: Date.now() + BRIEFING_CACHE_TTL_MS, data: out });
+  }
+  return out;
 }
 
 export async function generateCrisisDrillContent(
@@ -222,32 +256,71 @@ export async function evaluateCrisisDrillAnswer(
   }
 
   const lower = input.userResponse.toLowerCase();
+  const evidence: string[] = [];
   const hits: string[] = [];
   const misses: string[] = [];
-  if (lower.includes('uav') || lower.includes('drone') || lower.includes('air')) {
-    hits.push('Leveraged UAV air corridors for urgent/isolated delivery');
-  } else {
-    misses.push('Deploy Cargo UAVs over air corridors for time-critical cold-chain cargo');
-  }
-  if (lower.includes('amphib') || lower.includes('detour') || lower.includes('reroute') || lower.includes('highland')) {
-    hits.push('Accounted for flooded bridge bypass using amphibious or safe detour routes');
-  } else {
-    misses.push('Specify safe A* detours or amphibious craft to avoid flooded ground bridges');
-  }
-  if (lower.includes('cold') || lower.includes('insulin') || lower.includes('medical') || lower.includes('priority')) {
+
+  const hasUav = /\b(uav|drone|airbridge|air[- ]?corridor|chopper)\b/.test(lower);
+  const hasBypass = /\b(amphib|detour|reroute|highland|bypass|a\*)\b/.test(lower);
+  const hasColdTriage = /\b(cold|insulin|medical|critical|triage|priority)\b/.test(lower);
+  const hasContingency = /\b(contingency|backup|sentinel|split[- ]?depot|re-?allocate|reserve|water|generator)\b/.test(lower);
+  const hasUnsafeWait = /\b(wait for roads|do nothing|delay dispatch|ignore)\b/.test(lower);
+
+  if (hasColdTriage) {
     hits.push('Prioritized critical medical / cold-chain triage needs first');
+    evidence.push('Matched critical cold-chain/triage prioritization terminology');
   } else {
     misses.push('Prioritize CRITICAL cold-chain medical reserves ahead of standard cargo');
   }
+  if (hasUav) {
+    hits.push('Leveraged UAV air corridors for urgent/isolated delivery');
+    evidence.push('Matched aerial cold-chain corridor deployment');
+  } else {
+    misses.push('Deploy Cargo UAVs over air corridors for time-critical cold-chain cargo');
+  }
+  if (hasBypass) {
+    hits.push('Accounted for flooded bridge bypass using amphibious or safe detour routes');
+    evidence.push('Matched hazard bypass routing (amphibious/detour)');
+  } else {
+    misses.push('Specify safe A* detours or amphibious craft to avoid flooded ground bridges');
+  }
+  if (hasContingency) {
+    evidence.push('Included contingency reserve or multi-supply staging');
+  }
 
-  const score = Math.min(10, Math.max(3.5, 4 + hits.length * 2));
+  const triageDim = hasColdTriage ? (hasContingency ? 9.5 : 8.8) : hits.length >= 1 ? 4.8 : 3.5;
+  const modalDim = hasUav ? (hasBypass ? 9.5 : 8.5) : hits.length >= 1 ? 3.8 : 3.5;
+  const routeDim = hasBypass ? (hasContingency ? 9.4 : 8.5) : hits.length >= 1 ? 3.5 : 3.0;
+  const wordCount = input.userResponse.trim().split(/\s+/).filter(Boolean).length;
+  // Conciseness/clarity rewards operational structure without rewarding ungrounded filler length
+  const clarityDim = hits.length >= 2 && wordCount >= 8 && wordCount <= 90 ? 9.0 : hits.length >= 1 ? 7.5 : 4.5;
+
+  let rawScore = triageDim * 0.4 + modalDim * 0.25 + routeDim * 0.25 + clarityDim * 0.1;
+  if (hasUnsafeWait) rawScore = Math.min(rawScore, 4.0);
+  const score = Number(Math.min(10, Math.max(2.5, rawScore)).toFixed(1));
+  const result =
+    score >= 9.0
+      ? ('Exceptional' as const)
+      : score >= 7.5
+        ? ('Strong' as const)
+        : score >= 5.5
+          ? ('Adequate' as const)
+          : ('Needs Improvement' as const);
+
   return {
     source: 'SWARM_SYNTHESIS' as const,
+    evidence_cited: evidence.length > 0 ? evidence : ['No explicit multimodal or cold-chain assets cited'],
+    dimension_scores: {
+      triage: Number(triageDim.toFixed(1)),
+      modal_matching: Number(modalDim.toFixed(1)),
+      hazard_routing: Number(routeDim.toFixed(1)),
+      clarity: Number(clarityDim.toFixed(1)),
+    },
     score,
-    result: score >= 8.5 ? ('Strong' as const) : score >= 6.5 ? ('Adequate' as const) : ('Needs Improvement' as const),
+    result,
     correct_points: hits.length > 0 ? hits : ['Addressed core relief dispatch urgency'],
     missing_points: misses,
-    feedback: `Your tactical plan scored ${score}/10. ${
+    feedback: `Your tactical plan scored ${score}/10 (${result}). ${
       misses.length === 0
         ? 'Strong multi-modal coordination across air and ground assets.'
         : `Consider strengthening: ${misses.join('; ')}.`

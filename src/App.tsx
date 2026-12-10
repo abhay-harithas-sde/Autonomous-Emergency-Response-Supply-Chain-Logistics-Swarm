@@ -17,6 +17,7 @@ import { ApiExplorerPanel } from './components/ApiExplorerPanel';
 import { SwarmIntelLab } from './components/SwarmIntelLab';
 import { ReplayBar } from './components/ReplayBar';
 import { ToastItem, ToastStack } from './components/ToastStack';
+import { applySimulationStreamPayload, type SimulationDeltaPayload } from './components/sseDelta';
 import {
   SwarmBottomCarousels,
   TheaterCarouselModal,
@@ -76,17 +77,26 @@ export function App() {
       es.onopen = () => setConnected(true);
       es.onmessage = (ev) => {
         try {
-          const next = JSON.parse(ev.data) as SimulationState;
-          const topMsg = next.messages[0];
-          if (topMsg && topMsg.id !== lastMsgIdRef.current) {
-            lastMsgIdRef.current = topMsg.id;
-            if (audioRef.current) {
-              if (topMsg.severity === 'critical') playTacticalTone('CRITICAL');
-              else if (topMsg.type === 'REROUTE_EXEC') playTacticalTone('REROUTE');
-              else if (topMsg.severity === 'success') playTacticalTone('DELIVERED');
+          const raw = JSON.parse(ev.data) as SimulationState | SimulationDeltaPayload;
+          setState((prev) => {
+            const next = applySimulationStreamPayload(prev, raw);
+            if (!next) return prev;
+            const topMsg = next.messages[0];
+            if (topMsg && topMsg.id !== lastMsgIdRef.current) {
+              lastMsgIdRef.current = topMsg.id;
+              if (audioRef.current) {
+                if (topMsg.severity === 'critical') playTacticalTone('CRITICAL');
+                else if (topMsg.type === 'REROUTE_EXEC') playTacticalTone('REROUTE');
+                else if (topMsg.severity === 'success') playTacticalTone('DELIVERED');
+              }
             }
-          }
-          setState(next);
+            try {
+              sessionStorage.setItem('pathweave_cached_state', JSON.stringify(next));
+            } catch {
+              // Ignore quota limits cleanly
+            }
+            return next;
+          });
           setConnected(true);
         } catch {
           // ignore malformed heartbeat
@@ -116,7 +126,14 @@ export function App() {
       .then((data) => {
         if (data) setState(data as SimulationState);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        try {
+          const cached = sessionStorage.getItem('pathweave_cached_state');
+          if (cached) setState(JSON.parse(cached) as SimulationState);
+        } catch {
+          // ignore storage unavailability
+        }
+      });
 
     connectSSE();
 

@@ -21,6 +21,12 @@ import { isSupabaseConfigured } from './utils/supabaseAdmin';
 import { attachCommanderUser, type AuthenticatedRequest } from './middleware/auth';
 import { validateBody } from './middleware/validate';
 import { errorHandler, requestIdMiddleware, securityHeaders } from './middleware/security';
+import {
+  getTelemetryMetricsSnapshot,
+  structuredObservabilityMiddleware,
+} from './middleware/observability';
+import { getBriefingCacheStats } from './engine/geminiService';
+import { getRouteCacheStats } from './engine/geoNavIntegrations';
 import { DemoCodeRedeemSchema } from './validation/schemas';
 import { OPENAPI_SPEC } from './routes/openapiSpec';
 import { registerSimulationRoutes } from './routes/simulationRoutes';
@@ -93,6 +99,7 @@ app.use(
   })
 );
 app.use(requestIdMiddleware);
+app.use(structuredObservabilityMiddleware);
 app.use(securityHeaders);
 app.use(
   cors({
@@ -257,6 +264,9 @@ function buildApiRouter(): Router {
       sseSubscribers,
       activeSessions: simManager.getActiveCount(),
       memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      apiTelemetry: getTelemetryMetricsSnapshot(),
+      briefingCache: getBriefingCacheStats(),
+      routeCache: getRouteCacheStats(),
       breakers: [
         openMeteoBreaker.getStatus(),
         satelliteBreaker.getStatus(),

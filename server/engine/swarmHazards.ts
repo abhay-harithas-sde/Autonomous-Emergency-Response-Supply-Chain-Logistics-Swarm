@@ -1,4 +1,10 @@
-import type { MapNode, RoadEdge, WeatherCell } from '../../shared/types';
+import type {
+  IndiaGovTelemetry,
+  LiveSatelliteTelemetry,
+  MapNode,
+  RoadEdge,
+  WeatherCell,
+} from '../../shared/types';
 
 /**
  * Computes minimum Euclidean distance between a hazard cell center (px, py)
@@ -178,4 +184,49 @@ export function forecastIncomingCorridorHazards(
   }
 
   return atRisk.sort((a, b) => a.etaTicks - b.etaTicks || b.projectedImpact - a.projectedImpact);
+}
+
+/**
+ * Projects severe NDMA SACHET advisories and nearby high-magnitude USGS seismic tremors
+ * onto vulnerable ground corridors by elevating traffic/caution penalties.
+ */
+export function fuseExternalHazardsIntoCorridors(
+  edges: RoadEdge[],
+  indiaGov?: IndiaGovTelemetry,
+  satellite?: LiveSatelliteTelemetry
+): { adjustedEdges: number; reasonSummary: string | null } {
+  const severeCap = indiaGov?.alerts.find(
+    (a) => a.severity === 'Extreme' || a.severity === 'Severe'
+  );
+  const strongQuake = satellite?.events.find(
+    (e) => e.category.toLowerCase().includes('seismic') && e.distanceKm <= 400
+  );
+
+  if (!severeCap && !strongQuake) {
+    return { adjustedEdges: 0, reasonSummary: null };
+  }
+
+  let adjustedEdges = 0;
+  for (const edge of edges) {
+    if (edge.roadType === 'AIR_CORRIDOR' || edge.status === 'BLOCKED') continue;
+    if (edge.floodRisk >= 0.4 || edge.roadType === 'BRIDGE') {
+      edge.trafficFactor = Math.max(edge.trafficFactor, 1.45);
+      if (edge.status === 'OPEN') {
+        edge.status = 'CAUTION';
+        edge.hazardReason = strongQuake
+          ? `Orbital Seismic Precaution (${strongQuake.severityLabel})`
+          : `NDMA CAP Precaution (${severeCap!.disasterType})`;
+      }
+      adjustedEdges += 1;
+    }
+  }
+
+  return {
+    adjustedEdges,
+    reasonSummary: strongQuake
+      ? `${strongQuake.title} (${strongQuake.distanceKm}km)`
+      : severeCap
+        ? `${severeCap.disasterType} [${severeCap.severity}]`
+        : null,
+  };
 }

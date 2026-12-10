@@ -7,6 +7,11 @@ import {
   generateRecoveryPlanContent,
 } from '../engine/geminiService';
 import { demoAccessService } from '../engine/demoAccessService';
+import {
+  computeInterTheaterHandoffs,
+  federationLedger,
+  signCivilDefenseWebhook,
+} from '../engine/federationLedger';
 import { persistenceStore } from '../engine/persistenceStore';
 import { attachCommanderUser, requireAdminRank, type AuthenticatedRequest } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
@@ -315,5 +320,30 @@ export function registerCommanderRoutes(router: Router, ctx: ApiRouteContext): v
       req.user!.accessToken
     );
     res.json({ deleted });
+  });
+
+  router.get('/audit/verify', (_req, res) => {
+    res.json({
+      verification: federationLedger.verify(),
+      recentEntries: federationLedger.listRecent(25),
+    });
+  });
+
+  router.get('/federation/handoffs', (req: AuthenticatedRequest, res) => {
+    const st = getEngineForReq(req).getState();
+    res.json({
+      scenarioId: st.scenarioId,
+      proposals: computeInterTheaterHandoffs(st),
+    });
+  });
+
+  router.get('/federation/webhook-preview', (req: AuthenticatedRequest, res) => {
+    const st = getEngineForReq(req).getState();
+    const rawType = String(req.query.eventType || 'HUB_CRITICAL_DEPLETION');
+    const eventType =
+      rawType === 'ISOLATED_CORRIDOR_ALERT' || rawType === 'FEDERATION_HANDOFF_READY'
+        ? rawType
+        : 'HUB_CRITICAL_DEPLETION';
+    res.json(signCivilDefenseWebhook(st, eventType));
   });
 }

@@ -222,17 +222,31 @@ export function processSingleOrder(
   );
 }
 
-/** Dispatches all pending/sourcing/blocked orders ordered by triage priority. */
+/**
+ * Priority-weighted batched dispatcher: orders all queue items by hub urgency,
+ * reserve depletion countdown, and cold-chain sensitivity so critical medical
+ * flights claim aerial/cold-chain assets ahead of bulk moderate cargo.
+ */
 export function executeDispatchCycle(
   state: SimulationState,
   nextId: (prefix: string) => string,
   log: LogSwarmMessageFn
 ): void {
+  const hubMap = new Map(state.hubs.map((h) => [h.id, h]));
   const pending = state.orders
     .filter(
       (o) => o.status === 'PENDING_TRIAGE' || o.status === 'SOURCING' || o.status === 'BLOCKED'
     )
-    .sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority]);
+    .sort((a, b) => {
+      const pDiff = PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority];
+      if (pDiff !== 0) return pDiff;
+      const depA = hubMap.get(a.hubId)?.depletionHoursLeft ?? 12;
+      const depB = hubMap.get(b.hubId)?.depletionHoursLeft ?? 12;
+      if (depA !== depB) return depA - depB;
+      const coldA = SUPPLY_META[a.supply].coldChain ? 1 : 0;
+      const coldB = SUPPLY_META[b.supply].coldChain ? 1 : 0;
+      return coldB - coldA;
+    });
 
   for (const order of pending) {
     processSingleOrder(state, order, nextId, log);

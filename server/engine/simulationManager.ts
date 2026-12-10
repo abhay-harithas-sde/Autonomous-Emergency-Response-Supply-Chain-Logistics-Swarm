@@ -3,13 +3,11 @@ import { SwarmSimulationEngine } from './swarmEngine';
 import { fetchOpenMeteoWeather } from './weatherIntegration';
 import { fetchLiveSatelliteTelemetry } from './satelliteIntegration';
 import { fetchNdmaSachetAlerts } from './geoNavIntegrations';
-
-interface ManagedEngineEntry {
-  engine: SwarmSimulationEngine;
-  lastAccessMs: number;
-  lastTelemetrySyncMs: number;
-  syncing: boolean;
-}
+import {
+  InMemorySimulationStore,
+  type ManagedEngineEntry,
+  type SimulationStore,
+} from './simulationStore';
 
 const IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const ACTIVE_TICK_WINDOW_MS = 5 * 60 * 1000; // advance ticks if accessed within 5 minutes
@@ -17,8 +15,12 @@ const REALTIME_TELEMETRY_REFRESH_MS = 60 * 1000; // auto-refresh live weather + 
 const MAX_CONCURRENT_SESSIONS = 40;
 
 export class SimulationManager {
-  private sessions = new Map<string, ManagedEngineEntry>();
+  private store: SimulationStore;
   private defaultEngine = new SwarmSimulationEngine('coastal-cyclone');
+
+  constructor(store?: SimulationStore) {
+    this.store = store ?? new InMemorySimulationStore();
+  }
 
   public getDefaultEngine(): SwarmSimulationEngine {
     return this.defaultEngine;
@@ -29,13 +31,13 @@ export class SimulationManager {
     initialScenario: ScenarioId = 'coastal-cyclone'
   ): SwarmSimulationEngine {
     const now = Date.now();
-    const existing = this.sessions.get(sessionKey);
+    const existing = this.store.get(sessionKey);
     if (existing) {
       existing.lastAccessMs = now;
       return existing.engine;
     }
 
-    if (this.sessions.size >= MAX_CONCURRENT_SESSIONS) {
+    if (this.store.size() >= MAX_CONCURRENT_SESSIONS) {
       this.evictOldest();
     }
 
@@ -44,9 +46,10 @@ export class SimulationManager {
       engine,
       lastAccessMs: now,
       lastTelemetrySyncMs: now,
+      lastCheckpointTick: 0,
       syncing: false,
     };
-    this.sessions.set(sessionKey, entry);
+    this.store.set(sessionKey, entry);
 
     if (process.env.VITEST !== 'true') {
       void this.refreshTelemetryForEntry(entry, false);
@@ -90,14 +93,20 @@ export class SimulationManager {
     const now = Date.now();
     this.defaultEngine.advanceIfRunning();
 
-    for (const [key, entry] of this.sessions.entries()) {
+    for (const [key, entry] of this.store.entries()) {
       const idleMs = now - entry.lastAccessMs;
       if (idleMs > IDLE_TTL_MS) {
-        this.sessions.delete(key);
+        void this.store.saveCheckpoint(key, entry.engine.getState());
+        this.store.delete(key);
         continue;
       }
       if (idleMs <= ACTIVE_TICK_WINDOW_MS) {
         entry.engine.advanceIfRunning();
+        const st = entry.engine.getState();
+        if (st.tick - entry.lastCheckpointTick >= 15) {
+          entry.lastCheckpointTick = st.tick;
+          void this.store.saveCheckpoint(key, st);
+        }
         if (
           process.env.VITEST !== 'true' &&
           now - entry.lastTelemetrySyncMs >= REALTIME_TELEMETRY_REFRESH_MS
@@ -109,20 +118,35 @@ export class SimulationManager {
   }
 
   public getActiveCount(): number {
-    return this.sessions.size;
+    return this.store.size();
+  }
+
+  public async checkpointSession(sessionKey: string): Promise<boolean> {
+    const entry = this.store.get(sessionKey);
+    if (!entry) return false;
+    await this.store.saveCheckpoint(sessionKey, entry.engine.getState());
+    return true;
+  }
+
+  public async loadSavedCheckpoint(sessionKey: string) {
+    return this.store.loadCheckpoint(sessionKey);
   }
 
   private evictOldest(): void {
     let oldestKey: string | null = null;
     let oldestTime = Infinity;
-    for (const [key, entry] of this.sessions.entries()) {
+    for (const [key, entry] of this.store.entries()) {
       if (entry.lastAccessMs < oldestTime) {
         oldestTime = entry.lastAccessMs;
         oldestKey = key;
       }
     }
     if (oldestKey) {
-      this.sessions.delete(oldestKey);
+      const oldest = this.store.get(oldestKey);
+      if (oldest) {
+        void this.store.saveCheckpoint(oldestKey, oldest.engine.getState());
+      }
+      this.store.delete(oldestKey);
     }
   }
 }
