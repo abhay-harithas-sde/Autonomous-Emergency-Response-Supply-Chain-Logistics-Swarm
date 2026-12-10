@@ -274,7 +274,7 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
             <button
               type="submit"
               disabled={submittingDemo}
-              className="w-full py-2 rounded-lg bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full py-2 rounded-lg bg-gradient-to-r from-cyan-700 to-teal-700 hover:from-cyan-600 hover:to-teal-600 disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {submittingDemo ? 'Verifying Secret Code...' : 'Verify Code & Launch Demo'}
               <ArrowRight className="w-3.5 h-3.5" />

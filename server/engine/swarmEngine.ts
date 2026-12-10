@@ -14,13 +14,7 @@ import {
   SupplyType,
   SwarmMessage,
 } from '../../shared/types';
-import { buildScenario } from '../../shared/scenarios';
-import { buildSyntheticWeather } from './weatherIntegration';
-import { buildSyntheticSatelliteTelemetry } from './satelliteIntegration';
-import {
-  buildFallbackIndiaGovTelemetry,
-  computeNavicConstellationStatus,
-} from './geoNavIntegrations';
+import { computeNavicConstellationStatus } from './geoNavIntegrations';
 import { advanceWeatherCellsInPlace, evaluateNetworkHazards } from './swarmHazards';
 import { computeMetricsSnapshot } from './swarmMetrics';
 import { applyChaosDisruption, type ChaosDisruptionEvent } from './swarmChaos';
@@ -35,6 +29,7 @@ import {
   generateOrdersFromHubDeficits,
   PRIORITY_RANK,
 } from './swarmPlanner';
+import { buildInitialSimulationState, buildReplayFrame } from './swarmStateFactory';
 
 export class SwarmSimulationEngine {
   private state: SimulationState;
@@ -60,58 +55,7 @@ export class SwarmSimulationEngine {
   }
 
   private createInitialState(scenarioId: ScenarioId): SimulationState {
-    const bp = buildScenario(scenarioId);
-    const agentActionsCount: Record<AgentId, number> = {
-      'SENTINEL-WX': 0,
-      'BROKER-INV': 0,
-      'PATHFINDER-NAV': 0,
-      'DISPATCH-FLT': 0,
-      'ORCHESTRATOR-CMD': 0,
-    };
-
-    const initialWeather = buildSyntheticWeather(bp.geoAnchor);
-    const initialState: SimulationState = {
-      scenarioId: bp.id,
-      scenarioName: bp.name,
-      geoAnchor: bp.geoAnchor,
-      liveWeather: initialWeather,
-      satelliteTelemetry: buildSyntheticSatelliteTelemetry(bp.geoAnchor, initialWeather),
-      navicTelemetry: computeNavicConstellationStatus(bp.geoAnchor),
-      indiaGovTelemetry: buildFallbackIndiaGovTelemetry(bp.geoAnchor),
-      tick: 0,
-      simTimeLabel: 'T+00:00',
-      running: true,
-      speedMultiplier: 1,
-      autonomyMode: 'AUTONOMOUS',
-      nodes: bp.nodes,
-      edges: bp.edges,
-      weatherCells: bp.weatherCells,
-      depots: bp.depots,
-      hubs: bp.hubs,
-      vehicles: bp.vehicles,
-      orders: [],
-      messages: [],
-      pendingDecisions: [],
-      telemetry: [],
-      metrics: {
-        fulfillmentRatePct: 0,
-        totalUnitsNeeded: 0,
-        totalUnitsDelivered: 0,
-        activeConvoys: 0,
-        idleVehicles: bp.vehicles.length,
-        safeRouteIntegrityPct: 100,
-        blockedEdges: 0,
-        cautionEdges: 0,
-        totalEdges: bp.edges.length,
-        avgDeliveryEtaMin: 0,
-        reroutesExecuted: 0,
-        populationServed: 0,
-        totalPopulation: bp.hubs.reduce((s, h) => s + h.population, 0),
-        agentActionsCount,
-      },
-    };
-
-    return initialState;
+    return buildInitialSimulationState(scenarioId);
   }
 
   private logMessage(
@@ -166,25 +110,7 @@ export class SwarmSimulationEngine {
   }
 
   private recordReplayFrame(): void {
-    const frame: ReplayFrame = {
-      tick: this.state.tick,
-      simTimeLabel: this.state.simTimeLabel,
-      headlineEvent: this.state.messages[0]?.title ?? 'Swarm Active',
-      fulfillmentPct: this.state.metrics.fulfillmentRatePct,
-      activeConvoys: this.state.metrics.activeConvoys,
-      blockedEdges: this.state.metrics.blockedEdges,
-      weatherCells: this.state.weatherCells
-        .filter((w) => w.active)
-        .map((w) => ({ id: w.id, x: Math.round(w.x), y: Math.round(w.y), radius: w.radius })),
-      vehicles: this.state.vehicles.map((v) => ({
-        id: v.id,
-        callsign: v.callsign,
-        x: Math.round(v.x),
-        y: Math.round(v.y),
-        status: v.status,
-      })),
-    };
-    this.replayFrames.push(frame);
+    this.replayFrames.push(buildReplayFrame(this.state));
     if (this.replayFrames.length > 60) {
       this.replayFrames.shift();
     }

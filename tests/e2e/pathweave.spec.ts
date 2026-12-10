@@ -5,7 +5,6 @@ import { SwarmSimulationEngine } from '../../server/engine/swarmEngine';
 async function expectZeroAxeViolations(page: Page, contextLabel: string) {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
-    .disableRules(['color-contrast']) // tactical dark/light map overlays checked via design tokens
     .analyze();
   expect(results.violations, `${contextLabel} axe violations`).toEqual([]);
 }

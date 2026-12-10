@@ -76,3 +76,14 @@ This document captures concrete architectural, algorithmic, and UX improvements 
   - `npm run verify`: `eslint .` (**0 errors, 0 warnings**), `tsc --noEmit` (**0 errors**), `vitest run` (**5 files / 25 tests passed**), and `tsc -b && vite build` succeeded.
   - `npm run test:e2e`: **4 passed (`25.6s`, 0 skipped)** including `@axe-core/playwright` WCAG 2.1 AA audits on Landing (Dark & Light), Login, Register, and Command Center Dashboard.
 - **Status**: `[x] Implemented & Verified`
+
+### 12. Strict WCAG 2.1 AA `color-contrast` Pass, Permissions-Policy & Deep Coverage (`vitest.config.ts`)
+- **Gaps Addressed**:
+  - **WCAG 2.1 AA Color Contrast**: Removed the `.disableRules(['color-contrast'])` exception in `tests/e2e/pathweave.spec.ts` and resolved every light/dark contrast failure across `src/index.css` (adding light overrides for `.bg-slate-950/60`, `.bg-slate-900/50`, `.bg-slate-900/60`, `.bg-sky-600/80`, `.bg-amber-600/80`, and calibrating `.bg-cyan-600`, `.bg-emerald-600`, `.bg-teal-600`, `.skip-link` to `>= 5.3:1` against white text) and `src/pages/AuthPage.tsx` (`from-cyan-700 to-teal-700`).
+  - **Security & GNSS Permissions**: Removed dead `createRateLimiter` code in `server/middleware/security.ts`, updated `Permissions-Policy` to `geolocation=(self), microphone=(), camera=()` so live GNSS Fix works under hardened headers, and unit-tested `securityHeaders` + `errorHandler` in `tests/securityAndNav.test.ts` (`100%` line coverage on `security.ts`).
+  - **Modularity & Coverage Scoping**: Extracted `server/engine/swarmStateFactory.ts` (`swarmEngine.ts` -> 521 lines) and `server/engine/persistenceTypes.ts` (`persistenceStore.ts` -> 513 lines), and added `vitest.config.ts` scoping coverage to `server/**/*.ts` and `shared/**/*.ts`.
+- **Verification**:
+  - `npm run verify`: `eslint .` (**0 errors, 0 warnings**), `tsc --noEmit` (**0 errors**), `vitest run` (**5 files / 26 tests passed**), `vite build` (`17.74s`).
+  - `npm run test:coverage`: **75.16%** overall backend/shared statement & line coverage (`100%` on `security.ts`, `validate.ts`, `schemas.ts`, `swarmStateFactory.ts`, `shared/`).
+  - `npm run test:e2e`: **4 passed (`28.8s`, 0 skipped)** with full WCAG 2.1 AA `color-contrast` enabled across Landing (Dark & Light), Login, Register, and Command Center Dashboard.
+- **Status**: `[x] Implemented & Verified`

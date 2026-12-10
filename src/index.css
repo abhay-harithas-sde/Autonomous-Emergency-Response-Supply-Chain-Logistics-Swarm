@@ -72,6 +72,8 @@
 
 /* Official Light Theme Government Portal Overrides (WCAG AA+ Contrast) */
 html.light .bg-slate-950,
+html.light .bg-slate-950\/60,
+html.light .bg-slate-950\/70,
 html.light .bg-slate-950\/80,
 html.light .bg-slate-950\/85,
 html.light .bg-slate-950\/90 {
@@ -79,6 +81,8 @@ html.light .bg-slate-950\/90 {
 }
 
 html.light .bg-slate-900,
+html.light .bg-slate-900\/50,
+html.light .bg-slate-900\/60,
 html.light .bg-slate-900\/70,
 html.light .bg-slate-900\/75,
 html.light .bg-slate-900\/80,
@@ -97,9 +101,13 @@ html.light .hover\:bg-slate-900:hover {
 }
 
 html.light .bg-emerald-950\/25,
+html.light .bg-emerald-500\/10,
 html.light .bg-emerald-500\/15,
 html.light .bg-emerald-500\/20,
-html.light .bg-emerald-600\/20 {
+html.light .bg-emerald-500\/25,
+html.light .bg-emerald-500\/30,
+html.light .bg-emerald-600\/20,
+html.light .bg-emerald-600\/35 {
   background-color: #ecfdf5 !important;
 }
 
@@ -112,7 +120,11 @@ html.light .bg-rose-500\/20 {
 html.light .bg-amber-500\/10,
 html.light .bg-amber-500\/15,
 html.light .bg-amber-500\/20,
-html.light .bg-amber-600\/20 {
+html.light .bg-amber-500\/25,
+html.light .bg-amber-500\/30,
+html.light .bg-amber-500\/35,
+html.light .bg-amber-600\/20,
+html.light .bg-amber-600\/35 {
   background-color: #fffbeb !important;
 }
 
@@ -120,7 +132,10 @@ html.light .bg-cyan-500\/10,
 html.light .bg-cyan-500\/15,
 html.light .bg-cyan-500\/20,
 html.light .bg-cyan-500\/25,
-html.light .bg-cyan-600\/25 {
+html.light .bg-cyan-600\/25,
+html.light .bg-cyan-600\/40,
+html.light .bg-sky-500\/15,
+html.light .bg-sky-500\/25 {
   background-color: #eff6ff !important;
 }
 
@@ -130,9 +145,31 @@ html.light .bg-violet-500\/25 {
   background-color: #f5f3ff !important;
 }
 
+/* WCAG AA (>= 4.5:1) accessible primary solid action surfaces across Dark & Light themes */
+.bg-cyan-600 {
+  background-color: #0e7490;
+}
+
+.bg-emerald-600 {
+  background-color: #047857;
+}
+
+.bg-teal-600 {
+  background-color: #0f766e;
+}
+
+.bg-sky-600\/80 {
+  background-color: #0369a1;
+}
+
 html.light .bg-sky-600\/80 {
-  background-color: #0284c7 !important;
+  background-color: #0369a1 !important;
   color: #ffffff !important;
+}
+
+html.light .bg-amber-600\/80 {
+  background-color: #f59e0b !important;
+  color: #020617 !important;
 }
 
 html.light .border-cyan-500\/30,
@@ -184,7 +221,7 @@ html.light textarea::placeholder {
 }
 
 /* High-contrast light typography while preserving white text inside solid brand buttons & official bar */
-html.light .text-white:not(.gov-solid-text):not(.bg-cyan-600):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-sky-600):not(.bg-teal-600):not(.bg-violet-600),
+html.light .text-white:not(.gov-solid-text):not(.bg-cyan-600):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-sky-600):not(.bg-sky-600\/80):not(.bg-teal-600):not(.bg-violet-600),
 html.light .text-slate-100:not(.gov-solid-text) {
   color: #0f172a !important;
 }
@@ -193,6 +230,8 @@ html.light button.bg-cyan-600,
 html.light a.bg-cyan-600,
 html.light button.bg-emerald-600,
 html.light a.bg-emerald-600,
+html.light button.bg-teal-600,
+html.light button.bg-sky-600\/80,
 html.light button.bg-rose-600,
 html.light button.bg-gradient-to-r,
 html.light .gov-solid-text {
@@ -282,7 +321,7 @@ html.dark .gov-hero-gradient {
   z-index: 9999;
   padding: 0.5rem 0.875rem;
   border-radius: 0.5rem;
-  background: #0891b2;
+  background: #0e7490;
   color: #ffffff;
   font-size: 0.75rem;
   font-weight: 700;
