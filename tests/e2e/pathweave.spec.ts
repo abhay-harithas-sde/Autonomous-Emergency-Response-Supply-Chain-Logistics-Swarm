@@ -231,6 +231,12 @@ test.describe('PathWeave Core Portal, Security, Accessibility & Dashboard E2E', 
     await page.getByRole('tab', { name: /API & Wx/i }).click();
     await expect(page.getByText(/NavIC PNT, Google Maps & India Govt/i)).toBeVisible();
 
+    await page.getByRole('button', { name: /Live Geo Map/i }).click();
+    await page.getByRole('button', { name: /Google Maps Live/i }).click();
+    await expect(page.locator('iframe[title*="Google Maps disaster theater view"]')).toBeVisible();
+    await page.getByRole('button', { name: /Leaflet Overlays/i }).click();
+    await page.getByRole('button', { name: /Tactical Grid/i }).click();
+
     await page.keyboard.press('k');
     await expect(page.getByRole('dialog', { name: /Keyboard Shortcuts/i })).toBeVisible();
     await page.getByRole('dialog', { name: /Keyboard Shortcuts/i }).getByRole('button', { name: /Close/i }).first().click();

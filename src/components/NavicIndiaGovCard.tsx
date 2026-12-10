@@ -1,5 +1,6 @@
 import React from 'react';
 import { ExternalLink, Landmark, Navigation2, RefreshCw } from 'lucide-react';
+import { xyToLatLng } from '@shared/scenarios';
 import type { SimulationState } from '@shared/types';
 
 interface NavicIndiaGovCardProps {
@@ -17,6 +18,20 @@ export const NavicIndiaGovCard: React.FC<NavicIndiaGovCardProps> = ({
   syncingIndiaGov,
   onSyncIndiaGov,
 }) => {
+  const hasGoogleKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
+  const topHub = state.hubs[0];
+  const primaryDepot = state.depots.find((d) => d.online) ?? state.depots[0];
+  const topHubNode = topHub ? state.nodes.find((n) => n.id === topHub.nodeId) : undefined;
+  const depotNode = primaryDepot
+    ? state.nodes.find((n) => n.id === primaryDepot.nodeId)
+    : undefined;
+  const [dLat, dLng] = depotNode ? xyToLatLng(depotNode.x, depotNode.y, state.geoAnchor) : [0, 0];
+  const [hLat, hLng] = topHubNode ? xyToLatLng(topHubNode.x, topHubNode.y, state.geoAnchor) : [0, 0];
+  const dirUrl =
+    depotNode && topHubNode
+      ? `https://www.google.com/maps/dir/?api=1&origin=${dLat},${dLng}&destination=${hLat},${hLng}&travelmode=driving`
+      : `https://www.google.com/maps/@?api=1&map_action=map&center=${state.geoAnchor.lat},${state.geoAnchor.lng}&zoom=${state.geoAnchor.zoom}&basemap=satellite`;
+
   return (
     <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
@@ -101,13 +116,14 @@ export const NavicIndiaGovCard: React.FC<NavicIndiaGovCardProps> = ({
           {syncingIndiaGov ? 'Syncing...' : 'Sync NDMA SACHET'}
         </button>
         <a
-          href={`https://www.google.com/maps/@?api=1&map_action=map&center=${state.geoAnchor.lat},${state.geoAnchor.lng}&zoom=${state.geoAnchor.zoom}&basemap=satellite`}
+          href={dirUrl}
           target="_blank"
           rel="noreferrer"
+          title={hasGoogleKey ? 'Google Maps API Key Configured' : 'Open Google Maps Directions'}
           className="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-semibold flex items-center justify-center gap-1"
         >
           <Navigation2 className="w-3 h-3 text-cyan-400" />
-          Google Maps
+          Google {hasGoogleKey ? 'Routes+' : 'Maps'}
           <ExternalLink className="w-3 h-3" />
         </a>
       </div>

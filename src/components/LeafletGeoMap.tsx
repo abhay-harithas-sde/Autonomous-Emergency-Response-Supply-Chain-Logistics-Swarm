@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { applyLeafletBaseLayers, type TileStyle } from './leafletLayers';
+import { GoogleMapsEmbedFrame } from './GoogleMapsEmbedFrame';
 
 interface LeafletGeoMapProps {
   state: SimulationState;
@@ -47,6 +48,7 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
     null
   );
   const [locating, setLocating] = useState(false);
+  const [showGoogleEmbed, setShowGoogleEmbed] = useState(false);
 
   useEffect(() => {
     dropFloodRef.current = dropFloodMode;
@@ -439,6 +441,19 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
             <LocateFixed className={`w-3 h-3 ${locating ? 'animate-spin' : ''}`} />
             GNSS Fix
           </button>
+          <button
+            type="button"
+            aria-pressed={showGoogleEmbed}
+            onClick={() => setShowGoogleEmbed((v) => !v)}
+            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition ${
+              showGoogleEmbed
+                ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-200'
+                : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200'
+            }`}
+            title="Toggle Embedded Google Maps Disaster View"
+          >
+            {showGoogleEmbed ? 'Leaflet Overlays' : 'Google Maps Live'}
+          </button>
           <a
             href={googleMapsTheaterUrl}
             target="_blank"
@@ -446,8 +461,7 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
             className="px-2 py-1 rounded-md border bg-slate-800/80 border-slate-700 text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 text-[11px] font-medium flex items-center gap-1"
             title="Open Active Theater in Google Maps Satellite"
           >
-            Google Maps
-            <ExternalLink className="w-3 h-3" />
+            Open Maps <ExternalLink className="w-3 h-3" />
           </a>
           <button
             aria-pressed={dropFloodMode}
@@ -464,11 +478,21 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
         </div>
       </div>
 
+      {showGoogleEmbed && (
+        <GoogleMapsEmbedFrame
+          anchor={state.geoAnchor}
+          regionLabel={state.geoAnchor.regionLabel}
+        />
+      )}
       <div
         ref={containerRef}
         role="region"
         aria-label="Interactive geospatial disaster relief map"
-        className={`flex-1 min-h-[320px] w-full ${dropFloodMode ? 'cursor-crosshair' : ''}`}
+        className={
+          showGoogleEmbed
+            ? 'hidden'
+            : `flex-1 min-h-[320px] w-full ${dropFloodMode ? 'cursor-crosshair' : ''}`
+        }
       />
     </div>
   );
