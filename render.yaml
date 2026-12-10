@@ -27,3 +27,7 @@ services:
         sync: false
       - key: DEMO_TOKEN_SECRET
         generateValue: true
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
+      - key: VITE_GOOGLE_MAPS_API_KEY
+        sync: false

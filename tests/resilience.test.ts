@@ -91,6 +91,9 @@ describe('PathWeave REST API v1 & Security Integration', () => {
         '/api/v1/audit',
         '/api/v1/export/orders.csv',
         '/api/v1/missions',
+        '/api/v1/satellite/live',
+        '/api/v1/navigation/status',
+        '/api/v1/routes/export.gpx?from=N-D1&to=N-H1',
       ]) {
         const unauthRes = await fetch(`${base}${blockedPath}`);
         expect(unauthRes.status).toBe(401);
@@ -110,7 +113,40 @@ describe('PathWeave REST API v1 & Security Integration', () => {
       const resRes = await fetch(`${base}/api/v1/system/resilience`, { headers: authHeaders });
       expect(resRes.status).toBe(200);
       const resJson = (await resRes.json()) as { breakers: { name: string }[] };
-      expect(resJson.breakers.length).toBe(3);
+      expect(resJson.breakers.length).toBe(6);
+
+      const navStatusRes = await fetch(`${base}/api/v1/navigation/status`, { headers: authHeaders });
+      expect(navStatusRes.status).toBe(200);
+      const navStatusJson = (await navStatusRes.json()) as {
+        navic: { coverageZone: string; lockedCount: number };
+        indiaGov: { bhuvanWmsUrl: string };
+        googleMaps: { theaterMapUrl: string };
+      };
+      expect(navStatusJson.navic.coverageZone).toBe('PRIMARY_INDIA');
+      expect(navStatusJson.navic.lockedCount).toBeGreaterThanOrEqual(5);
+      expect(navStatusJson.indiaGov.bhuvanWmsUrl).toContain('bhuvan-vec1.nrsc.gov.in');
+      expect(navStatusJson.googleMaps.theaterMapUrl).toContain('https://www.google.com/maps/');
+
+      const indiaSyncRes = await fetch(`${base}/api/v1/india-gov/sync`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      expect(indiaSyncRes.status).toBe(200);
+
+      const satLiveRes = await fetch(`${base}/api/v1/satellite/live`, { headers: authHeaders });
+      expect(satLiveRes.status).toBe(200);
+      const satLiveJson = (await satLiveRes.json()) as { passLabel: string };
+      expect(satLiveJson.passLabel).toBeTruthy();
+
+      const satSyncRes = await fetch(`${base}/api/v1/satellite/sync`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      expect(satSyncRes.status).toBe(200);
+      const satSyncJson = (await satSyncRes.json()) as {
+        satelliteTelemetry?: { syncedAt: string };
+      };
+      expect(satSyncJson.satelliteTelemetry?.syncedAt).toBeTruthy();
 
       const postmanRes = await fetch(`${base}/api/v1/postman.json`, { headers: authHeaders });
       expect(postmanRes.status).toBe(200);
@@ -195,8 +231,21 @@ describe('PathWeave REST API v1 & Security Integration', () => {
         headers: authHeaders,
       });
       expect(geomRes.status).toBe(200);
-      const geomJson = (await geomRes.json()) as { coordinates: [number, number][] };
+      const geomJson = (await geomRes.json()) as {
+        coordinates: [number, number][];
+        googleMapsDirUrl: string;
+      };
       expect(geomJson.coordinates.length).toBeGreaterThanOrEqual(2);
+      expect(geomJson.googleMapsDirUrl).toContain('https://www.google.com/maps/dir/');
+
+      const gpxRes = await fetch(`${base}/api/v1/routes/export.gpx?from=N-D1&to=N-H1`, {
+        headers: authHeaders,
+      });
+      expect(gpxRes.status).toBe(200);
+      expect(gpxRes.headers.get('content-type')).toContain('application/gpx+xml');
+      const gpxText = await gpxRes.text();
+      expect(gpxText).toContain('<gpx');
+      expect(gpxText).toContain('NavIC');
     } finally {
       cfgSpy.mockRestore();
       userSpy.mockRestore();

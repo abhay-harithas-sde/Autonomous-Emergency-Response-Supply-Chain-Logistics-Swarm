@@ -12,10 +12,9 @@ import {
   Building2,
   CloudSun,
   FileCheck2,
-  Globe2,
-  Lock,
   Navigation,
   PackageCheck,
+  Satellite,
   Shield,
   ShieldCheck,
   Truck,
@@ -163,28 +162,55 @@ export const LandingPage: React.FC = () => {
           </div>
         </motion.div>
 
-        {/* Live KPI Strip Preview */}
+        {/* 4 Core Project Feature Boxes */}
         <motion.div
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.12 }}
-          className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-3"
+          className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"
         >
           {[
-            { label: 'Coordination Architecture', value: '5 Autonomous Agents', icon: <Bot className="w-4 h-4 text-cyan-400" /> },
-            { label: 'Designated Operations', value: '4 Disaster Theaters', icon: <Globe2 className="w-4 h-4 text-emerald-400" /> },
-            { label: 'Telemetry & Routing', value: 'Hazard A* + Live Wx', icon: <Navigation className="w-4 h-4 text-violet-400" /> },
-            { label: 'Access Governance', value: 'Role-Gated Auth + Audit', icon: <Lock className="w-4 h-4 text-amber-400" /> },
-          ].map((stat) => (
+            {
+              label: 'Multi-Agent Swarm Dispatch',
+              value: '5 Autonomous Agents',
+              desc: 'Real-time event-bus coordination, cold-chain depot allocation & Human-in-the-Loop control.',
+              icon: <Bot className="w-4 h-4 text-cyan-400" />,
+            },
+            {
+              label: 'Satellite & Geo Intelligence',
+              value: 'NavIC, Bhuvan & Radar',
+              desc: 'Live orbital imagery, precipitation radar overlays, NDMA alerts & Google Maps routing.',
+              icon: <Satellite className="w-4 h-4 text-emerald-400" />,
+            },
+            {
+              label: 'Hazard-Aware Pathfinding',
+              value: 'Dynamic A* Detours',
+              desc: 'Instant corridor rerouting for trucks, reefers, amphibious craft & cargo UAVs.',
+              icon: <Navigation className="w-4 h-4 text-violet-400" />,
+            },
+            {
+              label: 'Tactical AI & Preparedness',
+              value: 'SITREP, Drills & Replay',
+              desc: 'Live executive briefings, 0–10 crisis evaluations, timeline replay & recovery roadmaps.',
+              icon: <BrainCircuit className="w-4 h-4 text-amber-400" />,
+            },
+          ].map((feat) => (
             <div
-              key={stat.label}
-              className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 border-t-2 border-t-cyan-600 flex items-center gap-3"
+              key={feat.label}
+              className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 border-t-2 border-t-cyan-600 flex flex-col gap-2"
             >
-              <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">{stat.icon}</div>
-              <div>
-                <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">{stat.label}</div>
-                <div className="text-sm font-bold text-white">{stat.value}</div>
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 shrink-0">
+                  {feat.icon}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide truncate">
+                    {feat.label}
+                  </div>
+                  <div className="text-sm font-bold text-white truncate">{feat.value}</div>
+                </div>
               </div>
+              <p className="text-xs text-slate-400 leading-relaxed">{feat.desc}</p>
             </div>
           ))}
         </motion.div>

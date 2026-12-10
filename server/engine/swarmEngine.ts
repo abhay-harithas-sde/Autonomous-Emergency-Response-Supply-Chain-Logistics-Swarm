@@ -1,6 +1,8 @@
 import {
   AgentId,
   AutonomyMode,
+  IndiaGovTelemetry,
+  LiveSatelliteTelemetry,
   LiveWeatherTelemetry,
   MapNode,
   MessageType,
@@ -22,6 +24,11 @@ import {
 import { buildScenario } from '../../shared/scenarios';
 import { canVehicleUseEdge, findOptimalRoute } from './pathfinder';
 import { buildSyntheticWeather } from './weatherIntegration';
+import { buildSyntheticSatelliteTelemetry } from './satelliteIntegration';
+import {
+  buildFallbackIndiaGovTelemetry,
+  computeNavicConstellationStatus,
+} from './geoNavIntegrations';
 
 const PRIORITY_RANK: Record<PriorityLevel, number> = {
   CRITICAL: 3,
@@ -78,11 +85,15 @@ export class SwarmSimulationEngine {
       'ORCHESTRATOR-CMD': 0,
     };
 
+    const initialWeather = buildSyntheticWeather(bp.geoAnchor);
     const initialState: SimulationState = {
       scenarioId: bp.id,
       scenarioName: bp.name,
       geoAnchor: bp.geoAnchor,
-      liveWeather: buildSyntheticWeather(bp.geoAnchor),
+      liveWeather: initialWeather,
+      satelliteTelemetry: buildSyntheticSatelliteTelemetry(bp.geoAnchor, initialWeather),
+      navicTelemetry: computeNavicConstellationStatus(bp.geoAnchor),
+      indiaGovTelemetry: buildFallbackIndiaGovTelemetry(bp.geoAnchor),
       tick: 0,
       simTimeLabel: 'T+00:00',
       running: true,
@@ -1232,9 +1243,9 @@ export class SwarmSimulationEngine {
     return this.getState();
   }
 
-  public applyLiveWeather(telemetry: LiveWeatherTelemetry): SimulationState {
+  public applyLiveWeather(telemetry: LiveWeatherTelemetry, announce = true): SimulationState {
     this.state.liveWeather = telemetry;
-    // Calibrate active weather cell wind/rainfall with real-world Open-Meteo reading
+    // Calibrate active weather cell wind/rainfall with real-world atmospheric reading
     if (telemetry.source === 'OPEN_METEO_API' && this.state.weatherCells.length > 0) {
       const lead = this.state.weatherCells[0];
       lead.windKmh = Math.max(lead.windKmh, Math.round(telemetry.windGustsKmh));
@@ -1242,16 +1253,52 @@ export class SwarmSimulationEngine {
         lead.rainfallMmHr = Math.max(lead.rainfallMmHr, Math.round(telemetry.precipitationMm * 10));
       }
     }
-    this.logMessage(
-      'SENTINEL-WX',
-      'ALL',
-      'HAZARD_ALERT',
-      telemetry.source === 'OPEN_METEO_API' ? 'info' : 'warning',
-      `Live Atmospheric Sync (${telemetry.source === 'OPEN_METEO_API' ? 'Open-Meteo' : 'Model'})`,
-      `${telemetry.regionLabel} [${telemetry.lat}°N, ${telemetry.lng}°E]: ${telemetry.weatherLabel}, ${telemetry.temperatureC}°C, wind ${telemetry.windSpeedKmh} km/h (gusts ${telemetry.windGustsKmh} km/h), precip ${telemetry.precipitationMm} mm.`
-    );
+    if (announce) {
+      this.logMessage(
+        'SENTINEL-WX',
+        'ALL',
+        'HAZARD_ALERT',
+        telemetry.source === 'OPEN_METEO_API' ? 'info' : 'warning',
+        `Live Atmospheric Sync (${telemetry.source === 'OPEN_METEO_API' ? 'Live Feed' : 'Model'})`,
+        `${telemetry.regionLabel} [${telemetry.lat}°N, ${telemetry.lng}°E]: ${telemetry.weatherLabel}, ${telemetry.temperatureC}°C, wind ${telemetry.windSpeedKmh} km/h (gusts ${telemetry.windGustsKmh} km/h), precip ${telemetry.precipitationMm} mm.`
+      );
+    }
     this.evaluateWeatherImpact(true);
     this.recomputeMetrics(false);
+    this.emit();
+    return this.getState();
+  }
+
+  public applyLiveSatellite(sat: LiveSatelliteTelemetry, announce = true): SimulationState {
+    this.state.satelliteTelemetry = sat;
+    if (announce) {
+      this.logMessage(
+        'SENTINEL-WX',
+        'ALL',
+        'HAZARD_ALERT',
+        sat.uplinkStatus === 'CONNECTED' ? 'info' : 'warning',
+        `Orbital Satellite Telemetry (${sat.uplinkStatus})`,
+        `${sat.passLabel}: Cloud ${sat.cloudCoverPct}%, UAV visibility ${sat.uavVisibilityKm} km, ${sat.activeGlobalEvents} global active events, ${sat.nearbySeismicCount} regional seismic sensors.`
+      );
+    }
+    this.emit();
+    return this.getState();
+  }
+
+  public applyIndiaGovAlerts(indiaGov: IndiaGovTelemetry, announce = true): SimulationState {
+    this.state.indiaGovTelemetry = indiaGov;
+    this.state.navicTelemetry = computeNavicConstellationStatus(this.state.geoAnchor);
+    if (announce && indiaGov.alerts.length > 0) {
+      const top = indiaGov.alerts[0];
+      this.logMessage(
+        'SENTINEL-WX',
+        'ALL',
+        'HAZARD_ALERT',
+        indiaGov.sachetSource === 'NDMA_SACHET_LIVE' ? 'info' : 'warning',
+        `India Govt SACHET CAP (${indiaGov.sachetSource === 'NDMA_SACHET_LIVE' ? 'LIVE' : 'STANDBY'})`,
+        `${top.disasterType} [${top.severity}] — ${top.areaDescription}: ${top.warningMessage.slice(0, 140)}`
+      );
+    }
     this.emit();
     return this.getState();
   }

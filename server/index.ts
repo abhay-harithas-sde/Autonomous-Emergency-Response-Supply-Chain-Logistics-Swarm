@@ -22,8 +22,22 @@ import {
   generateRecoveryPlanContent,
 } from './engine/geminiService';
 import { fetchOpenMeteoWeather } from './engine/weatherIntegration';
-import { fetchOsrmRoadGeometry } from './engine/osrmIntegration';
-import { geminiBreaker, openMeteoBreaker, osrmBreaker } from './engine/resilience';
+import { fetchLiveSatelliteTelemetry } from './engine/satelliteIntegration';
+import {
+  buildGoogleMapsTheaterUrl,
+  buildNavicGpxCorridor,
+  computeNavicConstellationStatus,
+  fetchNdmaSachetAlerts,
+  fetchUnifiedRoadGeometry,
+} from './engine/geoNavIntegrations';
+import {
+  geminiBreaker,
+  googleRoutesBreaker,
+  indiaGovBreaker,
+  openMeteoBreaker,
+  osrmBreaker,
+  satelliteBreaker,
+} from './engine/resilience';
 import { persistenceStore } from './engine/persistenceStore';
 import { isSupabaseConfigured } from './utils/supabaseAdmin';
 import { attachCommanderUser, requireAdminRank, type AuthenticatedRequest } from './middleware/auth';
@@ -113,9 +127,7 @@ const simManager = new SimulationManager();
 const engine = simManager.getDefaultEngine();
 
 if (process.env.VITEST !== 'true') {
-  fetchOpenMeteoWeather(engine.getState().geoAnchor)
-    .then((wx) => engine.applyLiveWeather(wx))
-    .catch(() => undefined);
+  simManager.refreshTelemetryForEngine(engine, false).catch(() => undefined);
 
   setInterval(() => {
     simManager.tickActiveSessions();
@@ -142,8 +154,10 @@ const OPENAPI_SPEC = {
     '/api/v1/stream': { get: { summary: 'SSE real-time telemetry stream' } },
     '/api/v1/scenarios': { get: { summary: 'List disaster theater scenarios' } },
     '/api/v1/scenario': { post: { summary: 'Switch or reset active disaster scenario' } },
-    '/api/v1/weather/live': { get: { summary: 'Fetch live Open-Meteo telemetry' } },
-    '/api/v1/weather/sync': { post: { summary: 'Sync Open-Meteo conditions into SENTINEL-WX' } },
+    '/api/v1/weather/live': { get: { summary: 'Fetch live atmospheric telemetry' } },
+    '/api/v1/weather/sync': { post: { summary: 'Sync live atmospheric conditions into SENTINEL-WX' } },
+    '/api/v1/satellite/live': { get: { summary: 'Fetch live orbital satellite, seismic, and radar telemetry' } },
+    '/api/v1/satellite/sync': { post: { summary: 'Sync live orbital satellite and atmospheric feeds into SENTINEL-WX' } },
     '/api/v1/orders': {
       get: { summary: 'List active & completed relief orders' },
       post: { summary: 'Create a Zod-validated emergency relief order' },
@@ -151,7 +165,10 @@ const OPENAPI_SPEC = {
     '/api/v1/vehicles': { get: { summary: 'List fleet vehicles & live GPS coordinates' } },
     '/api/v1/vehicles/{id}/action': { post: { summary: 'Refuel or recall a fleet asset' } },
     '/api/v1/routes/analyze': { get: { summary: 'Compare A* safe detour vs direct & UAV routes' } },
-    '/api/v1/routes/geometry': { get: { summary: 'Fetch OSRM road polyline geometry for two nodes' } },
+    '/api/v1/routes/geometry': { get: { summary: 'Fetch road polyline geometry (Google Routes / OSRM) and Google Maps directions URL' } },
+    '/api/v1/routes/export.gpx': { get: { summary: 'Export NavIC-tagged emergency corridor as GPX 1.1 XML' } },
+    '/api/v1/navigation/status': { get: { summary: 'Get Google Maps, NavIC (IRNSS), and Indian Govt (Bhuvan + NDMA SACHET) status' } },
+    '/api/v1/india-gov/sync': { post: { summary: 'Sync live NDMA SACHET disaster alerts and Bhuvan WMS config' } },
     '/api/v1/replay': { get: { summary: 'Fetch rolling timeline replay frames' } },
     '/api/v1/depots/{id}/toggle': { post: { summary: 'Toggle regional supplier depot online/offline' } },
     '/api/v1/edges/{id}/toggle': { post: { summary: 'Collapse or reopen a road/bridge corridor' } },
@@ -191,6 +208,8 @@ function buildApiRouter(): Router {
     res.json({
       supabaseConfigured: isSupabaseConfigured(),
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      googleRoutesConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim()),
+      googleMapsEmbedConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim()),
     });
   });
 
@@ -255,6 +274,9 @@ function buildApiRouter(): Router {
       memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
       breakers: [
         openMeteoBreaker.getStatus(),
+        satelliteBreaker.getStatus(),
+        indiaGovBreaker.getStatus(),
+        googleRoutesBreaker.getStatus(),
         geminiBreaker.getStatus(),
         osrmBreaker.getStatus(),
       ],
@@ -341,8 +363,49 @@ function buildApiRouter(): Router {
       res.status(400).json({ error: 'Valid from and to node IDs are required' });
       return;
     }
-    const geom = await fetchOsrmRoadGeometry(fromNode, toNode, st.geoAnchor);
+    const geom = await fetchUnifiedRoadGeometry(fromNode, toNode, st.geoAnchor);
     res.json(geom);
+  });
+
+  router.get('/routes/export.gpx', async (req: AuthenticatedRequest, res) => {
+    const from = String(req.query.from || '');
+    const to = String(req.query.to || '');
+    const st = getEngineForReq(req).getState();
+    const fromNode = st.nodes.find((n) => n.id === from);
+    const toNode = st.nodes.find((n) => n.id === to);
+    if (!fromNode || !toNode) {
+      res.status(400).json({ error: 'Valid from and to node IDs are required' });
+      return;
+    }
+    const geom = await fetchUnifiedRoadGeometry(fromNode, toNode, st.geoAnchor);
+    const navic = st.navicTelemetry ?? computeNavicConstellationStatus(st.geoAnchor);
+    const gpx = buildNavicGpxCorridor(fromNode, toNode, geom.coordinates, navic);
+    res.setHeader('Content-Type', 'application/gpx+xml; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="pathweave-navic-${fromNode.id}-${toNode.id}.gpx"`
+    );
+    res.send(gpx);
+  });
+
+  router.get('/navigation/status', (req: AuthenticatedRequest, res) => {
+    const st = getEngineForReq(req).getState();
+    const navic = st.navicTelemetry ?? computeNavicConstellationStatus(st.geoAnchor);
+    res.json({
+      navic,
+      indiaGov: st.indiaGovTelemetry,
+      googleMaps: {
+        routesApiConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim()),
+        embedKeyConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim()),
+        theaterMapUrl: buildGoogleMapsTheaterUrl(st.geoAnchor),
+      },
+    });
+  });
+
+  router.post('/india-gov/sync', async (req: AuthenticatedRequest, res) => {
+    const userEngine = getEngineForReq(req);
+    const indiaGov = await fetchNdmaSachetAlerts(userEngine.getState().geoAnchor);
+    res.json(userEngine.applyIndiaGovAlerts(indiaGov, true));
   });
 
   router.get('/replay', (req: AuthenticatedRequest, res) => {
@@ -358,6 +421,18 @@ function buildApiRouter(): Router {
     const userEngine = getEngineForReq(req);
     const telemetry = await fetchOpenMeteoWeather(userEngine.getState().geoAnchor);
     res.json(userEngine.applyLiveWeather(telemetry));
+  });
+
+  router.get('/satellite/live', async (req: AuthenticatedRequest, res) => {
+    const st = getEngineForReq(req).getState();
+    const sat = await fetchLiveSatelliteTelemetry(st.geoAnchor, st.liveWeather);
+    res.json(sat);
+  });
+
+  router.post('/satellite/sync', async (req: AuthenticatedRequest, res) => {
+    const userEngine = getEngineForReq(req);
+    await simManager.refreshTelemetryForEngine(userEngine, true);
+    res.json(userEngine.getState());
   });
 
   router.get('/stream', (req: AuthenticatedRequest, res) => {
@@ -385,9 +460,9 @@ function buildApiRouter(): Router {
     const { scenarioId } = req.body as { scenarioId: ScenarioId };
     const userEngine = getEngineForReq(req);
     const next = userEngine.resetScenario(scenarioId);
-    fetchOpenMeteoWeather(next.geoAnchor)
-      .then((wx) => userEngine.applyLiveWeather(wx))
-      .catch(() => undefined);
+    if (process.env.VITEST !== 'true') {
+      simManager.refreshTelemetryForEngine(userEngine, false).catch(() => undefined);
+    }
     res.json(next);
   });
 

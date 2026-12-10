@@ -3,29 +3,56 @@ node_modules/
 .pnp
 .pnp.js
 
-# Build outputs
+# Build & typecheck outputs
 dist/
+dist-ssr/
 build/
 .vite/
-tsconfig.tsbuildinfo
+.vite-temp/
+*.tsbuildinfo
+.eslintcache
 
-# Logs & runtime
+# Coverage & test artifacts
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+playwright/.cache/
+blob-report/
+
+# Logs, temp & runtime artifacts
 logs/
 *.log
 npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.bak
+*.orig
+*.pid
+*~
 
 # Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+.render/
+
+# Supabase local temp state
+supabase/.temp/
+supabase/.branches/
+
+# Personal marketing / scratch drafts
+LINKEDIN_POST.md
 
 # OS & editor
 .DS_Store
+Desktop.ini
 Thumbs.db
+ehthumbs.db
+.Spotlight-V100
+.Trashes
 .vscode/
 .idea/
 *.swp
-
-# Test artifacts
-test-results/
-playwright-report/

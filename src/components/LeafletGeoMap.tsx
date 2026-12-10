@@ -3,7 +3,16 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { SimulationState, SUPPLY_META } from '@shared/types';
 import { xyToLatLng } from '@shared/scenarios';
-import { Crosshair, Globe2, Layers } from 'lucide-react';
+import {
+  Crosshair,
+  ExternalLink,
+  Globe2,
+  Landmark,
+  Layers,
+  LocateFixed,
+  Radio,
+  Satellite,
+} from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
 interface LeafletGeoMapProps {
@@ -28,10 +37,24 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
 
   const { theme } = useTheme();
   const [dropFloodMode, setDropFloodMode] = useState(false);
-  const [tileStyle, setTileStyle] = useState<'DARK' | 'OSM'>(theme === 'light' ? 'OSM' : 'DARK');
+  const [tileStyle, setTileStyle] = useState<'DARK' | 'OSM' | 'SATELLITE' | 'BHUVAN_GOV'>(
+    theme === 'light' ? 'OSM' : 'DARK'
+  );
+  const [showRadarLayer, setShowRadarLayer] = useState(true);
+  const [showBhuvanRoads, setShowBhuvanRoads] = useState(false);
+  const [deviceFix, setDeviceFix] = useState<{ lat: number; lng: number; accuracyM: number } | null>(
+    null
+  );
+  const [locating, setLocating] = useState(false);
 
   useEffect(() => {
-    setTileStyle(theme === 'light' ? 'OSM' : 'DARK');
+    setTileStyle((prev) =>
+      prev === 'SATELLITE' || prev === 'BHUVAN_GOV'
+        ? prev
+        : theme === 'light'
+          ? 'OSM'
+          : 'DARK'
+    );
   }, [theme]);
 
   dropFloodRef.current = dropFloodMode;
@@ -71,7 +94,7 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
     };
   }, [onSpawnFloodAt]);
 
-  // Swap tile layer cleanly when toggled
+  // Swap base & optional live precipitation radar tile layers cleanly
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -82,16 +105,75 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
     });
     existingTiles.forEach((t) => map.removeLayer(t));
 
-    const url =
-      tileStyle === 'DARK'
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    if (tileStyle === 'SATELLITE') {
+      L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Orbital Satellite Imagery',
+          maxZoom: 18,
+        }
+      ).addTo(map);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png', {
+        maxZoom: 18,
+        opacity: 0.9,
+      }).addTo(map);
+    } else if (tileStyle === 'BHUVAN_GOV') {
+      // Base + Official ISRO NRSC Bhuvan WMS Layers (india4 + roads/waterbody overlays)
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: 'ISRO NRSC Bhuvan WMS • India Govt',
+        maxZoom: 18,
+        opacity: 0.45,
+      }).addTo(map);
 
-    L.tileLayer(url, {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      maxZoom: 18,
-    }).addTo(map);
-  }, [tileStyle]);
+      const bhuvanUrl =
+        state.indiaGovTelemetry?.bhuvanWmsUrl ?? 'https://bhuvan-vec1.nrsc.gov.in/bhuvan/wms';
+      L.tileLayer
+        .wms(bhuvanUrl, {
+          layers: state.indiaGovTelemetry?.bhuvanBaseLayer ?? 'india4',
+          format: 'image/png',
+          transparent: true,
+          version: '1.3.0',
+          attribution: 'ISRO Bhuvan NRSC',
+        })
+        .addTo(map);
+
+      if (showBhuvanRoads) {
+        L.tileLayer
+          .wms(bhuvanUrl, {
+            layers: `${state.indiaGovTelemetry?.bhuvanRoadLayer ?? 'mmi:india_roads'},${
+              state.indiaGovTelemetry?.bhuvanWaterLayer ?? 'basemap:waterbody_DEM'
+            }`,
+            format: 'image/png',
+            transparent: true,
+            version: '1.3.0',
+          })
+          .addTo(map);
+      }
+    } else {
+      const url =
+        tileStyle === 'DARK'
+          ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+          : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+      L.tileLayer(url, {
+        attribution: 'Civic Geospatial Tiles',
+        maxZoom: 18,
+      }).addTo(map);
+    }
+
+    const radarTilePath = state.satelliteTelemetry?.radarTilePath;
+    if (showRadarLayer && radarTilePath) {
+      L.tileLayer(radarTilePath, {
+        maxZoom: 18,
+        opacity: 0.55,
+      }).addTo(map);
+    }
+  }, [
+    tileStyle,
+    showRadarLayer,
+    showBhuvanRoads,
+    state.satelliteTelemetry?.radarTilePath,
+    state.indiaGovTelemetry,
+  ]);
 
   // Recenter when scenario changes
   useEffect(() => {
@@ -153,6 +235,40 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
         fillOpacity: 0.18,
       })
         .bindTooltip(`${cell.name}: ${cell.rainfallMmHr}mm/h • ${cell.windKmh}km/h`)
+        .addTo(group);
+    }
+
+    // 1b. Live Satellite & Seismic Orbital Sensor Alerts
+    for (const satEv of state.satelliteTelemetry?.events ?? []) {
+      if (satEv.distanceKm > 1500) continue;
+      L.circleMarker([satEv.lat, satEv.lng], {
+        radius: 7,
+        color: '#f59e0b',
+        weight: 2,
+        fillColor: '#f59e0b',
+        fillOpacity: 0.45,
+      })
+        .bindTooltip(`${satEv.category}: ${satEv.title} (${satEv.distanceKm} km away)`)
+        .addTo(group);
+    }
+
+    // 1c. Live Browser GNSS / NavIC Device Fix
+    if (deviceFix) {
+      L.circle([deviceFix.lat, deviceFix.lng], {
+        radius: Math.max(120, Math.min(2500, deviceFix.accuracyM)),
+        color: '#38bdf8',
+        weight: 1.5,
+        fillColor: '#38bdf8',
+        fillOpacity: 0.14,
+      }).addTo(group);
+      L.circleMarker([deviceFix.lat, deviceFix.lng], {
+        radius: 6,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#0284c7',
+        fillOpacity: 1,
+      })
+        .bindTooltip(`Commander GNSS Fix (±${Math.round(deviceFix.accuracyM)}m)`)
         .addTo(group);
     }
 
@@ -273,7 +389,28 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
       });
       marker.addTo(group);
     }
-  }, [state, focusedVehicleId, onToggleEdge]);
+  }, [state, focusedVehicleId, onToggleEdge, deviceFix]);
+
+  const handleCaptureDeviceFix = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextFix = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracyM: pos.coords.accuracy,
+        };
+        setDeviceFix(nextFix);
+        mapRef.current?.setView([nextFix.lat, nextFix.lng], 12, { animate: true });
+        setLocating(false);
+      },
+      () => setLocating(false),
+      { enableHighAccuracy: true, timeout: 6000 }
+    );
+  };
+
+  const googleMapsTheaterUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${state.geoAnchor.lat},${state.geoAnchor.lng}&zoom=${state.geoAnchor.zoom}&basemap=satellite`;
 
   return (
     <div className="relative flex flex-col h-full bg-slate-950 border border-slate-800/80 rounded-xl overflow-hidden shadow-2xl">
@@ -283,16 +420,98 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
             <Globe2 className="w-3.5 h-3.5" />
             Live Geo Map ({state.geoAnchor.regionLabel})
           </span>
+          {state.navicTelemetry && (
+            <span
+              className="hidden xl:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] font-mono text-cyan-300"
+              title={state.navicTelemetry.dualFrequencyBand}
+            >
+              NavIC {state.navicTelemetry.lockedCount}/{state.navicTelemetry.totalTracked} •{' '}
+              {state.navicTelemetry.coverageZone === 'PRIMARY_INDIA' ? 'IN-PRIMARY' : 'REGIONAL'}
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
-            onClick={() => setTileStyle((s) => (s === 'DARK' ? 'OSM' : 'DARK'))}
-            className="px-2.5 py-1 rounded-md border bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+            onClick={() =>
+              setTileStyle((s) =>
+                s === 'DARK'
+                  ? 'SATELLITE'
+                  : s === 'SATELLITE'
+                    ? 'BHUVAN_GOV'
+                    : s === 'BHUVAN_GOV'
+                      ? 'OSM'
+                      : 'DARK'
+              )
+            }
+            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition ${
+              tileStyle === 'BHUVAN_GOV'
+                ? 'bg-amber-500/20 border-amber-500/45 text-amber-200'
+                : tileStyle === 'SATELLITE'
+                  ? 'bg-cyan-500/20 border-cyan-500/45 text-cyan-200'
+                  : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white'
+            }`}
+            title="Cycle Tactical Dark, Satellite, Indian Govt (Bhuvan WMS), and Civic Street Maps"
           >
-            <Layers className="w-3 h-3" />
-            {tileStyle === 'DARK' ? 'Tactical Dark' : 'Civic Street'}
+            {tileStyle === 'SATELLITE' ? (
+              <Satellite className="w-3 h-3" />
+            ) : tileStyle === 'BHUVAN_GOV' ? (
+              <Landmark className="w-3 h-3" />
+            ) : (
+              <Layers className="w-3 h-3" />
+            )}
+            {tileStyle === 'SATELLITE'
+              ? 'Satellite'
+              : tileStyle === 'BHUVAN_GOV'
+                ? 'India Govt (Bhuvan)'
+                : tileStyle === 'DARK'
+                  ? 'Tactical Dark'
+                  : 'Civic Street'}
           </button>
+          {tileStyle === 'BHUVAN_GOV' && (
+            <button
+              onClick={() => setShowBhuvanRoads((v) => !v)}
+              className={`px-2 py-1 rounded-md border text-[11px] font-medium cursor-pointer transition ${
+                showBhuvanRoads
+                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                  : 'bg-slate-800/80 border-slate-700 text-slate-400'
+              }`}
+              title="Overlay ISRO Bhuvan India Roads & Waterbodies WMS"
+            >
+              Roads+Water
+            </button>
+          )}
+          <button
+            onClick={() => setShowRadarLayer((r) => !r)}
+            className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition ${
+              showRadarLayer
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                : 'bg-slate-800/80 border-slate-700 text-slate-400'
+            }`}
+            title="Toggle Live Precipitation Radar Overlay"
+          >
+            <Radio className="w-3 h-3" />
+            Radar {showRadarLayer ? 'On' : 'Off'}
+          </button>
+          <button
+            onClick={handleCaptureDeviceFix}
+            disabled={locating}
+            className="px-2 py-1 rounded-md border bg-slate-800/80 border-slate-700 text-sky-300 hover:border-sky-500/50 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+            title="Capture Live Device GNSS / NavIC Location Fix"
+          >
+            <LocateFixed className={`w-3 h-3 ${locating ? 'animate-spin' : ''}`} />
+            GNSS Fix
+          </button>
+          <a
+            href={googleMapsTheaterUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="px-2 py-1 rounded-md border bg-slate-800/80 border-slate-700 text-slate-200 hover:border-cyan-500/50 hover:text-cyan-200 text-[11px] font-medium flex items-center gap-1"
+            title="Open Active Theater in Google Maps Satellite"
+          >
+            Google Maps
+            <ExternalLink className="w-3 h-3" />
+          </a>
           <button
             onClick={() => setDropFloodMode((m) => !m)}
             className={`px-2.5 py-1 rounded-md border text-[11px] font-medium transition cursor-pointer flex items-center gap-1 ${

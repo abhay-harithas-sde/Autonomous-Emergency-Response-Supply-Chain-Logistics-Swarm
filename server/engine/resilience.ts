@@ -97,3 +97,6 @@ export class CircuitBreaker {
 export const openMeteoBreaker = new CircuitBreaker('open-meteo-api', 3, 25_000);
 export const geminiBreaker = new CircuitBreaker('gemini-2.5-flash', 3, 30_000);
 export const osrmBreaker = new CircuitBreaker('osrm-routing-api', 3, 25_000);
+export const satelliteBreaker = new CircuitBreaker('satellite-telemetry-api', 3, 25_000);
+export const indiaGovBreaker = new CircuitBreaker('india-gov-sachet', 3, 25_000);
+export const googleRoutesBreaker = new CircuitBreaker('google-routes-api', 3, 25_000);

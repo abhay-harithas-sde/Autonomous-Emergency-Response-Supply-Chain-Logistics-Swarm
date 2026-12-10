@@ -45,6 +45,7 @@ import {
   Radio,
   RotateCcw,
   Route,
+  Satellite,
   Save,
   Server,
   Shield,
@@ -163,7 +164,11 @@ export function App() {
   );
 
   const syncLiveWeather = useCallback(async () => {
-    await postJson('/api/v1/weather/sync', {}, { kind: 'info', title: 'Synced Live Atmospheric Telemetry' });
+    await postJson(
+      '/api/v1/satellite/sync',
+      {},
+      { kind: 'info', title: 'Synced Live Satellite & Atmospheric Telemetry' }
+    );
   }, [postJson]);
 
   const handleSaveSnapshot = useCallback(async () => {
@@ -259,6 +264,17 @@ export function App() {
                 >
                   <Radio className="w-2.5 h-2.5" />
                   {state.simTimeLabel}
+                </span>
+                <span
+                  className={`hidden md:inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border font-mono ${
+                    state.satelliteTelemetry?.uplinkStatus === 'CONNECTED'
+                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  }`}
+                  title={state.satelliteTelemetry?.passLabel ?? 'Orbital Satellite Telemetry'}
+                >
+                  <Satellite className="w-2.5 h-2.5" />
+                  {state.satelliteTelemetry?.uplinkStatus === 'CONNECTED' ? 'SAT UPLINK' : 'SAT STANDBY'}
                 </span>
               </div>
               <div className="text-[10px] text-slate-400 hidden sm:block">
@@ -536,16 +552,21 @@ export function App() {
 
         <button
           onClick={syncLiveWeather}
-          title="Click to sync live meteorological telemetry"
+          title="Click to sync live satellite & meteorological telemetry"
           className="flex items-center gap-2 bg-slate-950/60 hover:bg-slate-900 border border-sky-500/30 rounded-lg px-2.5 py-1.5 text-left cursor-pointer transition"
         >
           <CloudSun className="w-4 h-4 text-sky-300 shrink-0" />
           <div className="min-w-0">
             <div className="text-[10px] text-sky-300 flex items-center gap-1">
-              {liveWeather.source === 'OPEN_METEO_API' ? 'Live Wx Feed' : 'Wx Model'}
+              {state.satelliteTelemetry?.uplinkStatus === 'CONNECTED'
+                ? 'Sat + Wx Live'
+                : liveWeather.source === 'OPEN_METEO_API'
+                  ? 'Live Wx Feed'
+                  : 'Wx Model'}
             </div>
             <div className="font-bold text-slate-100 truncate">
-              {liveWeather.temperatureC}°C • {liveWeather.windSpeedKmh}km/h
+              {liveWeather.temperatureC}°C • {liveWeather.windSpeedKmh}km/h •{' '}
+              {state.satelliteTelemetry?.uavVisibilityKm ?? 8.5}km vis
             </div>
           </div>
         </button>

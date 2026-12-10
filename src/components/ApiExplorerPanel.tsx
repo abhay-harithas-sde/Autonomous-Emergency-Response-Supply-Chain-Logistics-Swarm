@@ -3,13 +3,17 @@ import { SimulationState } from '@shared/types';
 import { useAuth } from '../context/AuthContext';
 import {
   Activity,
-  CloudSun,
   Code2,
   Copy,
   Download,
+  ExternalLink,
   Globe,
+  Landmark,
+  Navigation2,
   Play,
+  Radio,
   RefreshCw,
+  Satellite,
   Server,
   ShieldCheck,
   Sparkles,
@@ -41,6 +45,10 @@ const ENDPOINTS = [
   { method: 'GET', path: '/api/v1/system/resilience', desc: 'Circuit breakers, memory & SSE telemetry' },
   { method: 'GET', path: '/api/v1/weather/live', desc: 'Query live meteorological feed for theater coords' },
   { method: 'POST', path: '/api/v1/weather/sync', desc: 'Sync live atmospheric readings into SENTINEL-WX' },
+  { method: 'GET', path: '/api/v1/satellite/live', desc: 'Query orbital satellite, seismic & precipitation radar feeds' },
+  { method: 'POST', path: '/api/v1/satellite/sync', desc: 'Sync live satellite + atmospheric feeds into simulation' },
+  { method: 'GET', path: '/api/v1/navigation/status', desc: 'Query NavIC constellation, Bhuvan WMS & Google Maps links' },
+  { method: 'POST', path: '/api/v1/india-gov/sync', desc: 'Sync live NDMA SACHET India CAP alerts & Bhuvan overlays' },
   { method: 'GET', path: '/api/v1/orders', desc: 'List all triaged, active, and delivered orders' },
   { method: 'GET', path: '/api/v1/vehicles', desc: 'Live fleet GPS positions & cargo manifests' },
   { method: 'GET', path: '/api/v1/audit', desc: 'Structured swarm & operator audit trail' },
@@ -60,6 +68,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
   const [snippetLang, setSnippetLang] = useState<'CURL' | 'TS' | 'PY'>('CURL');
   const [resilience, setResilience] = useState<ResiliencePayload | null>(null);
   const [copied, setCopied] = useState(false);
+  const [syncingIndiaGov, setSyncingIndiaGov] = useState(false);
 
   const loadResilience = async () => {
     try {
@@ -81,6 +90,16 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
       await loadResilience();
     } finally {
       setSyncingWx(false);
+    }
+  };
+
+  const handleSyncIndiaGov = async () => {
+    setSyncingIndiaGov(true);
+    try {
+      await apiFetch('/api/v1/india-gov/sync', { method: 'POST' });
+      await loadResilience();
+    } finally {
+      setSyncingIndiaGov(false);
     }
   };
 
@@ -205,11 +224,17 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
                 <span className="font-mono font-semibold text-slate-200 truncate">
                   {b.name === 'open-meteo-api'
                     ? 'WEATHER TELEMETRY'
-                    : b.name === 'gemini-2.5-flash'
-                      ? 'CORE AI ENGINE'
-                      : b.name === 'osrm-routing'
-                        ? 'ROAD GEOMETRY'
-                        : b.name}
+                    : b.name === 'satellite-telemetry-api'
+                      ? 'SATELLITE UPLINK'
+                      : b.name === 'india-gov-sachet'
+                        ? 'INDIA GOV SACHET'
+                        : b.name === 'google-routes-api'
+                          ? 'GOOGLE ROUTES'
+                          : b.name === 'gemini-2.5-flash'
+                            ? 'CORE AI ENGINE'
+                            : b.name === 'osrm-routing-api' || b.name === 'osrm-routing'
+                              ? 'ROAD GEOMETRY'
+                              : b.name}
                 </span>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
@@ -266,21 +291,26 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
         </div>
       </div>
 
-      {/* Open-Meteo Live Weather Card */}
+      {/* Live Atmospheric & Orbital Satellite Connectivity Card */}
       <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
-            <CloudSun className="w-4 h-4 text-sky-400" />
-            Live Atmospheric Feed
+            <Satellite className="w-4 h-4 text-sky-400" />
+            Live Satellite &amp; Atmospheric Uplink
           </div>
           <span
-            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-              wx.source === 'OPEN_METEO_API'
+            className={`px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 ${
+              state.satelliteTelemetry?.uplinkStatus === 'CONNECTED' || wx.source === 'OPEN_METEO_API'
                 ? 'bg-emerald-500/20 text-emerald-300'
                 : 'bg-amber-500/20 text-amber-300'
             }`}
           >
-            {wx.source === 'OPEN_METEO_API' ? 'LIVE API' : 'SYNTHETIC FALLBACK'}
+            <Radio className="w-2.5 h-2.5" />
+            {state.satelliteTelemetry?.uplinkStatus === 'CONNECTED'
+              ? 'LIVE UPLINK'
+              : wx.source === 'OPEN_METEO_API'
+                ? 'WEATHER LIVE'
+                : 'MODEL STANDBY'}
           </span>
         </div>
 
@@ -290,22 +320,42 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
 
         <div className="grid grid-cols-4 gap-1.5 text-center text-xs">
           <div className="bg-slate-950 rounded p-1.5">
-            <div className="text-[9px] text-slate-400">TEMP</div>
-            <div className="font-mono font-bold text-slate-100">{wx.temperatureC}°C</div>
+            <div className="text-[9px] text-slate-400">TEMP / CLOUD</div>
+            <div className="font-mono font-bold text-slate-100">
+              {wx.temperatureC}°C • {state.satelliteTelemetry?.cloudCoverPct ?? wx.cloudCoverPct ?? 45}%
+            </div>
           </div>
           <div className="bg-slate-950 rounded p-1.5">
             <div className="text-[9px] text-slate-400">WIND</div>
             <div className="font-mono font-bold text-slate-100">{wx.windSpeedKmh}km/h</div>
           </div>
           <div className="bg-slate-950 rounded p-1.5">
-            <div className="text-[9px] text-slate-400">GUSTS</div>
-            <div className="font-mono font-bold text-amber-300">{wx.windGustsKmh}km/h</div>
+            <div className="text-[9px] text-slate-400">UAV VIS</div>
+            <div className="font-mono font-bold text-amber-300">
+              {state.satelliteTelemetry?.uavVisibilityKm ?? 8.5} km
+            </div>
           </div>
           <div className="bg-slate-950 rounded p-1.5">
-            <div className="text-[9px] text-slate-400">PRECIP</div>
-            <div className="font-mono font-bold text-cyan-300">{wx.precipitationMm}mm</div>
+            <div className="text-[9px] text-slate-400">GLOBAL / SEISMIC</div>
+            <div className="font-mono font-bold text-cyan-300">
+              {state.satelliteTelemetry?.activeGlobalEvents ?? 0} / {state.satelliteTelemetry?.nearbySeismicCount ?? 0}
+            </div>
           </div>
         </div>
+
+        {(state.satelliteTelemetry?.events ?? []).length > 0 && (
+          <div className="p-2 rounded-lg bg-slate-950/90 border border-slate-800 space-y-1 max-h-28 overflow-y-auto">
+            <div className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
+              Live Orbital &amp; Seismic Events
+            </div>
+            {state.satelliteTelemetry!.events.slice(0, 4).map((ev) => (
+              <div key={ev.id} className="text-[10px] text-slate-300 flex items-center justify-between gap-2">
+                <span className="truncate">{ev.title}</span>
+                <span className="font-mono text-slate-400 shrink-0">{ev.distanceKm} km</span>
+              </div>
+            ))}
+          </div>
+        )}
 
         <button
           onClick={handleSync}
@@ -313,24 +363,118 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
           className="w-full py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className={`w-3 h-3 ${syncingWx ? 'animate-spin' : ''}`} />
-          {syncingWx ? 'Syncing Weather Feed...' : 'Sync Live Telemetry into SENTINEL-WX'}
+          {syncingWx ? 'Syncing Orbital & Weather Feeds...' : 'Sync Live Satellite & Weather Telemetry'}
         </button>
 
         <div className="grid grid-cols-2 gap-2 text-[11px]">
           <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-2">
             <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
             <div>
-              <div className="font-semibold text-slate-200">Dual Geospatial Grid</div>
-              <div className="text-[10px] text-slate-400">Live Tile Projection</div>
+              <div className="font-semibold text-slate-200">Satellite + Geo Grid</div>
+              <div className="text-[10px] text-slate-400">Imagery &amp; Radar Projection</div>
             </div>
           </div>
           <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
             <div>
               <div className="font-semibold text-slate-200">Core AI + Swarm</div>
-              <div className="text-[10px] text-slate-400">Hybrid SITREP Engine</div>
+              <div className="text-[10px] text-slate-400">Auto-Synced 60s Loop</div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* NavIC (IRNSS), Google Maps & Indian Govt Disaster Feeds (Bhuvan + NDMA SACHET) */}
+      <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+            <Landmark className="w-4 h-4 text-amber-400" />
+            NavIC PNT, Google Maps &amp; India Govt
+          </div>
+          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/20 text-emerald-300">
+            {state.navicTelemetry?.coverageZone ?? 'PRIMARY_INDIA'}
+          </span>
+        </div>
+
+        {state.navicTelemetry && (
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
+              <div className="bg-slate-950 rounded p-1.5">
+                <div className="text-[9px] text-slate-400">NavIC LOCK</div>
+                <div className="font-mono font-bold text-cyan-300">
+                  {state.navicTelemetry.lockedCount}/{state.navicTelemetry.totalTracked} IRNSS
+                </div>
+              </div>
+              <div className="bg-slate-950 rounded p-1.5">
+                <div className="text-[9px] text-slate-400">PDOP</div>
+                <div className="font-mono font-bold text-slate-100">
+                  {state.navicTelemetry.pdopEstimate}
+                </div>
+              </div>
+              <div className="bg-slate-950 rounded p-1.5">
+                <div className="text-[9px] text-slate-400">L5+S ACC</div>
+                <div className="font-mono font-bold text-emerald-300">
+                  ±{state.navicTelemetry.nominalAccuracyMeters}m
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {state.navicTelemetry.satellites.map((sat) => (
+                <span
+                  key={sat.prn}
+                  title={`${sat.orbitType} ${sat.longitudeDeg}°E | El ${sat.elevationDeg}° Az ${sat.azimuthDeg}° (${sat.band})`}
+                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono border ${
+                    sat.locked
+                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                      : 'bg-slate-950 border-slate-800 text-slate-500'
+                  }`}
+                >
+                  {sat.prn} ({sat.elevationDeg}°)
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(state.indiaGovTelemetry?.alerts ?? []).length > 0 && (
+          <div className="p-2 rounded-lg bg-slate-950/90 border border-slate-800 space-y-1 max-h-28 overflow-y-auto">
+            <div className="flex items-center justify-between text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
+              <span>NDMA SACHET Alerts</span>
+              <span className="font-mono text-[9px] text-emerald-300">
+                {state.indiaGovTelemetry!.sachetSource === 'NDMA_SACHET_LIVE' ? 'LIVE CAP' : 'STANDBY'}
+              </span>
+            </div>
+            {state.indiaGovTelemetry!.alerts.slice(0, 3).map((al) => (
+              <div key={al.identifier} className="text-[10px] text-slate-300 border-t border-slate-800/70 pt-1">
+                <div className="font-semibold text-slate-200 flex items-center justify-between gap-1">
+                  <span className="truncate">{al.disasterType} • {al.areaDescription}</span>
+                  <span className="text-amber-300 shrink-0">{al.severity}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={handleSyncIndiaGov}
+            disabled={syncingIndiaGov}
+            className="py-1.5 px-2 rounded-lg bg-amber-600/80 hover:bg-amber-500 disabled:opacity-50 text-slate-950 font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <RefreshCw className={`w-3 h-3 ${syncingIndiaGov ? 'animate-spin' : ''}`} />
+            {syncingIndiaGov ? 'Syncing...' : 'Sync NDMA SACHET'}
+          </button>
+          <a
+            href={`https://www.google.com/maps/@?api=1&map_action=map&center=${state.geoAnchor.lat},${state.geoAnchor.lng}&zoom=${state.geoAnchor.zoom}&basemap=satellite`}
+            target="_blank"
+            rel="noreferrer"
+            className="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-[11px] font-semibold flex items-center justify-center gap-1"
+          >
+            <Navigation2 className="w-3 h-3 text-cyan-400" />
+            Google Maps
+            <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
       </div>
 

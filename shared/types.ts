@@ -299,9 +299,78 @@ export interface LiveWeatherTelemetry {
   windSpeedKmh: number;
   windGustsKmh: number;
   precipitationMm: number;
+  cloudCoverPct?: number;
   weatherLabel: string;
   syncedAt: string;
   hourlyForecast: HourlyForecastPoint[];
+}
+
+export interface SatelliteHazardEvent {
+  id: string;
+  title: string;
+  category: string;
+  severityLabel: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  updatedAt: string;
+}
+
+export interface LiveSatelliteTelemetry {
+  source: 'LIVE_SATELLITE_FEED' | 'ORBITAL_MODEL';
+  uplinkStatus: 'CONNECTED' | 'DEGRADED';
+  passLabel: string;
+  activeGlobalEvents: number;
+  nearbySeismicCount: number;
+  maxSeismicMagnitude: number | null;
+  cloudCoverPct: number;
+  uavVisibilityKm: number;
+  radarTilePath: string | null;
+  events: SatelliteHazardEvent[];
+  syncedAt: string;
+}
+
+export interface NavicSatelliteLock {
+  prn: string;
+  orbitType: 'GEO' | 'IGSO';
+  longitudeDeg: number;
+  elevationDeg: number;
+  azimuthDeg: number;
+  band: 'L5 + S' | 'L1 + L5 + S';
+  locked: boolean;
+}
+
+export interface NavicConstellationStatus {
+  system: 'NavIC (IRNSS)';
+  coverageZone: 'PRIMARY_INDIA' | 'EXTENDED_REGIONAL' | 'OUTSIDE';
+  lockedCount: number;
+  totalTracked: number;
+  pdopEstimate: number;
+  nominalAccuracyMeters: number;
+  dualFrequencyBand: string;
+  satellites: NavicSatelliteLock[];
+  computedAt: string;
+}
+
+export interface IndiaGovAlert {
+  identifier: string;
+  disasterType: string;
+  severity: string;
+  severityLevel: string;
+  areaDescription: string;
+  warningMessage: string;
+  effectiveStart: string;
+  effectiveEnd: string;
+}
+
+export interface IndiaGovTelemetry {
+  bhuvanWmsUrl: string;
+  bhuvanBaseLayer: string;
+  bhuvanRoadLayer: string;
+  bhuvanWaterLayer: string;
+  sachetSource: 'NDMA_SACHET_LIVE' | 'NDMA_FALLBACK';
+  alerts: IndiaGovAlert[];
+  syncedAt: string;
 }
 
 export interface ScenarioMeta {
@@ -332,6 +401,9 @@ export interface SimulationState {
   scenarioName: string;
   geoAnchor: GeoAnchor;
   liveWeather: LiveWeatherTelemetry;
+  satelliteTelemetry?: LiveSatelliteTelemetry;
+  navicTelemetry?: NavicConstellationStatus;
+  indiaGovTelemetry?: IndiaGovTelemetry;
   tick: number;
   simTimeLabel: string;
   running: boolean;

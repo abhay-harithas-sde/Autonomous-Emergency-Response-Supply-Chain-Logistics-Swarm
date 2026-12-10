@@ -10,6 +10,8 @@ import {
 import {
   CloudRain,
   Compass,
+  Download,
+  ExternalLink,
   GitBranch,
   Grid3X3,
   Network,
@@ -54,9 +56,11 @@ const AGENT_COORDS: Record<AgentId, { x: number; y: number; short: string; color
 
 interface OsrmGeometryInfo {
   source: 'OSRM_API' | 'EUCLIDEAN_FALLBACK';
+  routeProvider?: 'GOOGLE_ROUTES_API' | 'OSRM_API' | 'EUCLIDEAN_FALLBACK';
   distanceKm: number;
   durationMin: number;
   coordinates: [number, number][];
+  googleMapsDirUrl?: string;
 }
 
 export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDispatch }) => {
@@ -108,6 +112,22 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
     } finally {
       setLoadingRoute(false);
     }
+  };
+
+  const handleDownloadGpx = async () => {
+    const res = await apiFetch(
+      `/api/v1/routes/export.gpx?from=${encodeURIComponent(fromNode)}&to=${encodeURIComponent(
+        toNode
+      )}`
+    );
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pathweave-navic-${fromNode}-${toNode}.gpx`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const supplies: SupplyType[] = [
@@ -373,20 +393,48 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
         )}
 
         {osrmInfo && (
-          <div className="p-2 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-between text-[10px]">
-            <span className="text-slate-300 font-mono">
-              Road Geo Corridor: {osrmInfo.distanceKm}km • {osrmInfo.durationMin}m (
-              {osrmInfo.coordinates.length} GPS vertices)
-            </span>
-            <span
-              className={`px-1.5 py-0.5 rounded font-bold ${
-                osrmInfo.source === 'OSRM_API'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-slate-800 text-slate-400'
-              }`}
-            >
-              {osrmInfo.source === 'OSRM_API' ? 'LIVE ROAD NET' : 'GEO FALLBACK'}
-            </span>
+          <div className="p-2.5 rounded-lg bg-slate-950/90 border border-slate-800 space-y-2 text-[10px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-300 font-mono">
+                Road Geo Corridor: {osrmInfo.distanceKm}km • {osrmInfo.durationMin}m (
+                {osrmInfo.coordinates.length} GPS vertices)
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded font-bold ${
+                  osrmInfo.routeProvider === 'GOOGLE_ROUTES_API' || osrmInfo.source === 'OSRM_API'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-slate-800 text-slate-400'
+                }`}
+              >
+                {osrmInfo.routeProvider === 'GOOGLE_ROUTES_API'
+                  ? 'GOOGLE ROUTES'
+                  : osrmInfo.source === 'OSRM_API'
+                    ? 'LIVE ROAD NET'
+                    : 'GEO FALLBACK'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {osrmInfo.googleMapsDirUrl && (
+                <a
+                  href={osrmInfo.googleMapsDirUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 font-semibold flex items-center gap-1"
+                >
+                  Open Turn-by-Turn in Google Maps
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleDownloadGpx()}
+                className="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3 h-3" />
+                Export NavIC GPX
+              </button>
+            </div>
           </div>
         )}
       </div>

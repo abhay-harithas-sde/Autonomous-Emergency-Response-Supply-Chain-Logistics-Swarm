@@ -36,6 +36,7 @@ export function buildSyntheticWeather(anchor: GeoAnchor): LiveWeatherTelemetry {
     windSpeedKmh: 78,
     windGustsKmh: 112,
     precipitationMm: 34.5,
+    cloudCoverPct: 82,
     weatherLabel: 'Simulated Severe Storm Front',
     syncedAt: new Date().toISOString(),
     hourlyForecast: buildSyntheticHourlyForecast(),
@@ -45,7 +46,7 @@ export function buildSyntheticWeather(anchor: GeoAnchor): LiveWeatherTelemetry {
 export async function fetchOpenMeteoWeather(anchor: GeoAnchor): Promise<LiveWeatherTelemetry> {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${anchor.lat}&longitude=${anchor.lng}` +
-    `&current=temperature_2m,precipitation,rain,weather_code,wind_speed_10m,wind_gusts_10m` +
+    `&current=temperature_2m,precipitation,rain,cloud_cover,weather_code,wind_speed_10m,wind_gusts_10m` +
     `&hourly=precipitation,wind_speed_10m&forecast_days=1&timezone=auto`;
 
   try {
@@ -62,6 +63,7 @@ export async function fetchOpenMeteoWeather(anchor: GeoAnchor): Promise<LiveWeat
             current?: {
               temperature_2m?: number;
               precipitation?: number;
+              cloud_cover?: number;
               weather_code?: number;
               wind_speed_10m?: number;
               wind_gusts_10m?: number;
@@ -98,6 +100,7 @@ export async function fetchOpenMeteoWeather(anchor: GeoAnchor): Promise<LiveWeat
             windSpeedKmh: Number((cur.wind_speed_10m ?? 18).toFixed(1)),
             windGustsKmh: Number((cur.wind_gusts_10m ?? 32).toFixed(1)),
             precipitationMm: Number((cur.precipitation ?? 0).toFixed(1)),
+            cloudCoverPct: Math.round(cur.cloud_cover ?? 45),
             weatherLabel: decodeWmoWeatherCode(cur.weather_code ?? 0),
             syncedAt: new Date().toISOString(),
             hourlyForecast:

@@ -1,14 +1,19 @@
 import { ScenarioId } from '../../shared/types';
 import { SwarmSimulationEngine } from './swarmEngine';
 import { fetchOpenMeteoWeather } from './weatherIntegration';
+import { fetchLiveSatelliteTelemetry } from './satelliteIntegration';
+import { fetchNdmaSachetAlerts } from './geoNavIntegrations';
 
 interface ManagedEngineEntry {
   engine: SwarmSimulationEngine;
   lastAccessMs: number;
+  lastTelemetrySyncMs: number;
+  syncing: boolean;
 }
 
 const IDLE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const ACTIVE_TICK_WINDOW_MS = 5 * 60 * 1000; // advance ticks if accessed within 5 minutes
+const REALTIME_TELEMETRY_REFRESH_MS = 60 * 1000; // auto-refresh live weather + satellite feeds every 60s
 const MAX_CONCURRENT_SESSIONS = 40;
 
 export class SimulationManager {
@@ -19,7 +24,10 @@ export class SimulationManager {
     return this.defaultEngine;
   }
 
-  public getEngine(sessionKey: string, initialScenario: ScenarioId = 'coastal-cyclone'): SwarmSimulationEngine {
+  public getEngine(
+    sessionKey: string,
+    initialScenario: ScenarioId = 'coastal-cyclone'
+  ): SwarmSimulationEngine {
     const now = Date.now();
     const existing = this.sessions.get(sessionKey);
     if (existing) {
@@ -27,20 +35,55 @@ export class SimulationManager {
       return existing.engine;
     }
 
-    // Evict expired or oldest idle session to keep memory bounded
     if (this.sessions.size >= MAX_CONCURRENT_SESSIONS) {
       this.evictOldest();
     }
 
     const engine = new SwarmSimulationEngine(initialScenario);
+    const entry: ManagedEngineEntry = {
+      engine,
+      lastAccessMs: now,
+      lastTelemetrySyncMs: now,
+      syncing: false,
+    };
+    this.sessions.set(sessionKey, entry);
+
     if (process.env.VITEST !== 'true') {
-      fetchOpenMeteoWeather(engine.getState().geoAnchor)
-        .then((wx) => engine.applyLiveWeather(wx))
-        .catch(() => undefined);
+      void this.refreshTelemetryForEntry(entry, false);
     }
 
-    this.sessions.set(sessionKey, { engine, lastAccessMs: now });
     return engine;
+  }
+
+  public async refreshTelemetryForEngine(
+    engine: SwarmSimulationEngine,
+    announce = true
+  ): Promise<void> {
+    const anchor = engine.getState().geoAnchor;
+    const weather = await fetchOpenMeteoWeather(anchor);
+    engine.applyLiveWeather(weather, announce);
+    const [sat, indiaGov] = await Promise.all([
+      fetchLiveSatelliteTelemetry(anchor, weather),
+      fetchNdmaSachetAlerts(anchor),
+    ]);
+    engine.applyLiveSatellite(sat, announce);
+    engine.applyIndiaGovAlerts(indiaGov, announce);
+  }
+
+  private async refreshTelemetryForEntry(
+    entry: ManagedEngineEntry,
+    announce: boolean
+  ): Promise<void> {
+    if (entry.syncing) return;
+    entry.syncing = true;
+    try {
+      await this.refreshTelemetryForEngine(entry.engine, announce);
+      entry.lastTelemetrySyncMs = Date.now();
+    } catch {
+      // fallback already handled cleanly inside integration services
+    } finally {
+      entry.syncing = false;
+    }
   }
 
   public tickActiveSessions(): void {
@@ -55,6 +98,12 @@ export class SimulationManager {
       }
       if (idleMs <= ACTIVE_TICK_WINDOW_MS) {
         entry.engine.advanceIfRunning();
+        if (
+          process.env.VITEST !== 'true' &&
+          now - entry.lastTelemetrySyncMs >= REALTIME_TELEMETRY_REFRESH_MS
+        ) {
+          void this.refreshTelemetryForEntry(entry, false);
+        }
       }
     }
   }
