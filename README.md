@@ -16,7 +16,7 @@ During emergencies such as cyclones, floods, earthquakes, or grid blackouts, coo
 - **Frontend**: React 19, TypeScript, Vite (code-split lazy routes), Tailwind CSS v4, Framer Motion, React Router, Leaflet, Lucide Icons
 - **Backend**: Node.js 22, Express 5, TypeScript, `@google/genai`, `@supabase/supabase-js`, Zod, Helmet, Express Rate Limit, Delta Server-Sent Events (SSE)
 - **Geospatial & External Feeds**: Open-Meteo, NASA EONET, USGS Earthquake Hazards, RainViewer Radar, NDMA SACHET CAP, ISRO NRSC Bhuvan WMS, NavIC (IRNSS), Google Routes API / OSRM
-- **Quality, Testing & DevOps**: ESLint 9 (`max-lines <= 500`, `jsx-a11y`, `react-hooks`), Vitest + V8 Coverage (`>= 80%`), Playwright Chromium + `@axe-core/playwright` (WCAG 2.1 AA), GitHub Actions CI, Docker, Nginx Reverse Proxy
+- **Quality, Testing & DevOps**: ESLint 9 (`max-lines <= 460`, `max-depth <= 4`, `jsx-a11y`, `react-hooks`), 100% JSDoc coverage, Vitest + V8 Coverage (`91.8%` lines / `>= 80%` gate), Playwright Chromium + `@axe-core/playwright` (WCAG 2.1 AA), GitHub Actions CI, Docker, Nginx Reverse Proxy
 
 ## 4. Architecture & Same-Origin Deployment Modes
 1. **Production Reverse Proxy (`docker-compose.yml` + `nginx/nginx.conf`)**:
