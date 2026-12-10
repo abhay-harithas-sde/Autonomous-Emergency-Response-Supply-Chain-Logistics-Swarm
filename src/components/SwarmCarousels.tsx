@@ -340,16 +340,18 @@ export const TheaterCarouselModal: React.FC<TheaterCarouselModalProps> = ({
   onClose,
 }) => {
   return (
-    <div
-      className="fixed inset-0 z-[2000] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Close disaster theater carousel"
+        onClick={onClose}
+        className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm cursor-default"
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Disaster Theater & Mission Briefing Carousel"
-        className="w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
-        onClick={(e) => e.stopPropagation()}
+        className="relative z-10 w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between">
           <div>

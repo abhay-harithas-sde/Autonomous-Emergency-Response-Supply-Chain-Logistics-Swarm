@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import {
-  AutonomyMode,
   PriorityLevel,
   ReplayFrame,
-  ScenarioId,
   SimulationState,
   SupplyType,
 } from '@shared/types';
-import { SCENARIO_CATALOG } from '@shared/scenarios';
 import { TacticalMap } from './components/TacticalMap';
 import { GovBanner } from './components/GovBanner';
-import { ThemeToggle } from './components/ThemeToggle';
+import { CommandHeader } from './components/CommandHeader';
+import { TelemetryStrip } from './components/TelemetryStrip';
 import { LeafletGeoMap } from './components/LeafletGeoMap';
 import { SwarmCommsPanel } from './components/SwarmCommsPanel';
 import { OperationsDrawer } from './components/OperationsDrawer';
@@ -27,34 +24,13 @@ import {
 import { playTacticalTone } from './utils/audioAlerts';
 import {
   Activity,
-  AlertTriangle,
-  Bookmark,
   Bot,
-  BrainCircuit,
-  CheckCircle2,
-  CloudSun,
   Cpu,
   Flame,
-  Globe2,
-  History,
   Keyboard,
-  Map as MapIcon,
   Network,
-  Pause,
-  Play,
-  Radio,
-  RotateCcw,
-  Route,
-  Satellite,
-  Save,
   Server,
-  Shield,
-  StepForward,
   Truck,
-  User,
-  Users,
-  Volume2,
-  VolumeX,
   Warehouse,
 } from 'lucide-react';
 
@@ -77,7 +53,10 @@ export function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const lastMsgIdRef = useRef<string | null>(null);
   const audioRef = useRef(false);
-  audioRef.current = audioEnabled;
+
+  useEffect(() => {
+    audioRef.current = audioEnabled;
+  }, [audioEnabled]);
 
   const pushToast = useCallback((kind: ToastItem['kind'], title: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -240,384 +219,32 @@ export function App() {
     );
   }
 
-  const { metrics, liveWeather } = state;
-
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
       <a href="#main-content" className="skip-link">
         Skip to tactical workspace
       </a>
       <GovBanner />
-      {/* Top Command Header */}
-      <header className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 lg:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Link to="/" title="Back to Landing Page" className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-500 to-teal-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-              <Shield className="w-4 h-4 text-slate-950 stroke-[2.5]" />
-            </Link>
-            <div>
-              <div className="text-sm font-bold tracking-wider text-slate-100 flex items-center gap-2">
-                PATHWEAVE
-                <span
-                  className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border font-mono ${
-                    connected
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                  }`}
-                >
-                  <Radio className="w-2.5 h-2.5" />
-                  {state.simTimeLabel}
-                </span>
-                <span
-                  className={`hidden md:inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border font-mono ${
-                    state.satelliteTelemetry?.uplinkStatus === 'CONNECTED'
-                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  }`}
-                  title={state.satelliteTelemetry?.passLabel ?? 'Orbital Satellite Telemetry'}
-                >
-                  <Satellite className="w-2.5 h-2.5" />
-                  {state.satelliteTelemetry?.uplinkStatus === 'CONNECTED' ? 'SAT UPLINK' : 'SAT STANDBY'}
-                </span>
-              </div>
-              <div className="text-[10px] text-slate-400 hidden sm:block">
-                Autonomous Emergency Response & Supply Chain Logistics Swarm
-              </div>
-            </div>
-          </div>
-
-          <div className="h-6 w-px bg-slate-800 hidden md:block" />
-
-          {/* Scenario Selector + Theater Carousel Launcher */}
-          <div className="flex items-center gap-1.5">
-            <select
-              aria-label="Select disaster theater scenario"
-              value={state.scenarioId}
-              onChange={(e) => {
-                setFocusedVehicleId(null);
-                postJson('/api/v1/scenario', { scenarioId: e.target.value as ScenarioId });
-              }}
-              className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-medium text-cyan-200 max-w-[215px]"
-            >
-              {SCENARIO_CATALOG.map((sc) => (
-                <option key={sc.id} value={sc.id}>
-                  {sc.name}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => setShowTheaterModal(true)}
-              className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-medium flex items-center gap-1 cursor-pointer"
-              title="Browse Disaster Theater Briefing Carousel"
-            >
-              <Globe2 className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">Theaters</span>
-            </button>
-            <button
-              title="Reset Scenario"
-              onClick={() => {
-                setFocusedVehicleId(null);
-                postJson('/api/v1/scenario', { scenarioId: state.scenarioId });
-              }}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Simulation, Map Mode & Autonomy Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Map Mode Switcher */}
-          <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
-            <button
-              onClick={() => setMapMode('TACTICAL')}
-              className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
-                mapMode === 'TACTICAL'
-                  ? 'bg-cyan-500/25 text-cyan-200 font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <MapIcon className="w-3 h-3" />
-              Tactical Grid
-            </button>
-            <button
-              onClick={() => setMapMode('GEO_LEAFLET')}
-              className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
-                mapMode === 'GEO_LEAFLET'
-                  ? 'bg-emerald-500/25 text-emerald-200 font-semibold'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Globe2 className="w-3 h-3" />
-              Live Geo Map
-            </button>
-          </div>
-
-          {/* Play / Pause & Step */}
-          <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5">
-            <button
-              onClick={() => postJson('/api/v1/control', { running: !state.running })}
-              className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1 cursor-pointer transition ${
-                state.running
-                  ? 'bg-amber-500/20 text-amber-300'
-                  : 'bg-emerald-500/20 text-emerald-300'
-              }`}
-            >
-              {state.running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-              {state.running ? 'Pause' : 'Resume'}
-            </button>
-            <button
-              title="Advance 1 Tick"
-              onClick={() => postJson('/api/v1/control', { stepTicks: 1 })}
-              className="px-2 py-1 text-xs text-slate-300 hover:text-white cursor-pointer flex items-center gap-1"
-            >
-              <StepForward className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Speed Selector */}
-          <div className="flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
-            {([1, 2, 5] as const).map((sp) => (
-              <button
-                key={sp}
-                onClick={() => postJson('/api/v1/control', { speedMultiplier: sp })}
-                className={`px-2 py-1 rounded font-mono cursor-pointer ${
-                  state.speedMultiplier === sp
-                    ? 'bg-cyan-500/25 text-cyan-200 font-bold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {sp}x
-              </button>
-            ))}
-          </div>
-
-          {/* Autonomy Mode */}
-          <button
-            onClick={() =>
-              postJson('/api/v1/control', {
-                autonomyMode:
-                  state.autonomyMode === 'AUTONOMOUS'
-                    ? ('SUPERVISED' as AutonomyMode)
-                    : ('AUTONOMOUS' as AutonomyMode),
-              })
-            }
-            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
-              state.autonomyMode === 'AUTONOMOUS'
-                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200'
-                : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-            }`}
-            title="Toggle between Full Swarm Autonomy and Human-in-the-Loop Approval"
-          >
-            <Bot className="w-3.5 h-3.5" />
-            {state.autonomyMode === 'AUTONOMOUS' ? 'Autonomous' : 'Supervised'}
-            {state.pendingDecisions.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-bold">
-                {state.pendingDecisions.length}
-              </span>
-            )}
-          </button>
-
-          {/* Tactical Audio Alerts Toggle */}
-          <button
-            onClick={() => setAudioEnabled((a) => !a)}
-            title={audioEnabled ? 'Mute Tactical Audio Alerts' : 'Enable Tactical Audio Alerts'}
-            className={`p-1.5 rounded-lg border cursor-pointer transition ${
-              audioEnabled
-                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {audioEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-          </button>
-
-          {/* Save Snapshot + Replay + Shortcuts + Portal Links */}
-          <button
-            onClick={() => setReplayOpen((r) => !r)}
-            title="Timeline Replay Scrubber"
-            className={`px-2 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
-              replayOpen
-                ? 'bg-violet-500/25 border-violet-400 text-violet-200'
-                : 'bg-slate-950 hover:bg-slate-800 border-slate-800 text-violet-300'
-            }`}
-          >
-            <History className="w-3 h-3" />
-            <span className="hidden xl:inline">Replay</span>
-          </button>
-          <button
-            onClick={() => setShowShortcuts((s) => !s)}
-            title="Keyboard Shortcuts (K)"
-            className="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleSaveSnapshot}
-            title="Save Mission Snapshot to History"
-            className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-emerald-500/20 border border-slate-800 hover:border-emerald-500/40 text-[11px] font-medium text-emerald-300 flex items-center gap-1 cursor-pointer"
-          >
-            <Save className="w-3 h-3" />
-            {savedToast ? 'Saved!' : 'Save'}
-          </button>
-          <Link
-            to="/drills"
-            title="AI Crisis Drills & Recovery Plans"
-            className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-cyan-200 flex items-center gap-1"
-          >
-            <BrainCircuit className="w-3 h-3" />
-            <span className="hidden xl:inline">Drills</span>
-          </Link>
-          <Link
-            to="/history"
-            title="Saved Missions & Notes"
-            className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-medium text-slate-200 flex items-center gap-1"
-          >
-            <Bookmark className="w-3 h-3" />
-            <span className="hidden xl:inline">History</span>
-          </Link>
-          <Link
-            to="/profile"
-            title="Commander Profile"
-            className="p-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300"
-          >
-            <User className="w-3.5 h-3.5" />
-          </Link>
-          <ThemeToggle compact />
-        </div>
-      </header>
-
-      {/* KPI Telemetry Strip (including Live Open-Meteo Feed) */}
-      <div className="shrink-0 bg-slate-900/50 border-b border-slate-800/80 px-3 lg:px-4 py-1.5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
-        <div className="flex items-center gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5">
-          <Activity className="w-4 h-4 text-emerald-400 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-slate-400">Supply Fulfillment</div>
-            <div className="font-bold text-slate-100 truncate">
-              {metrics.fulfillmentRatePct}%{' '}
-              <span className="text-[10px] font-normal text-slate-400">
-                ({metrics.totalUnitsDelivered}/{metrics.totalUnitsNeeded})
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5">
-          <Truck className="w-4 h-4 text-cyan-400 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-slate-400">Active Convoys</div>
-            <div className="font-bold text-slate-100 truncate">
-              {metrics.activeConvoys}{' '}
-              <span className="text-[10px] font-normal text-slate-400">
-                en route • {metrics.idleVehicles} ready
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5">
-          <Route className="w-4 h-4 text-amber-400 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-slate-400">Route Integrity</div>
-            <div className="font-bold text-slate-100 truncate">
-              {metrics.safeRouteIntegrityPct}%{' '}
-              <span className="text-[10px] font-normal text-rose-300">
-                ({metrics.blockedEdges} severed)
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5">
-          <AlertTriangle className="w-4 h-4 text-violet-400 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-slate-400">Dynamic Reroutes</div>
-            <div className="font-bold text-slate-100 truncate">
-              {metrics.reroutesExecuted}{' '}
-              <span className="text-[10px] font-normal text-slate-400">
-                • ETA {metrics.avgDeliveryEtaMin}m
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5">
-          <Users className="w-4 h-4 text-sky-400 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-slate-400">Population Covered</div>
-            <div className="font-bold text-slate-100 truncate">
-              {metrics.populationServed.toLocaleString()}{' '}
-              <span className="text-[10px] font-normal text-slate-400">
-                / {metrics.totalPopulation.toLocaleString()}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <button
-          onClick={syncLiveWeather}
-          title="Click to sync live satellite & meteorological telemetry"
-          className="flex items-center gap-2 bg-slate-950/60 hover:bg-slate-900 border border-sky-500/30 rounded-lg px-2.5 py-1.5 text-left cursor-pointer transition"
-        >
-          <CloudSun className="w-4 h-4 text-sky-300 shrink-0" />
-          <div className="min-w-0">
-            <div className="text-[10px] text-sky-300 flex items-center gap-1">
-              {state.satelliteTelemetry?.uplinkStatus === 'CONNECTED'
-                ? 'Sat + Wx Live'
-                : liveWeather.source === 'OPEN_METEO_API'
-                  ? 'Live Wx Feed'
-                  : 'Wx Model'}
-            </div>
-            <div className="font-bold text-slate-100 truncate">
-              {liveWeather.temperatureC}°C • {liveWeather.windSpeedKmh}km/h •{' '}
-              {state.satelliteTelemetry?.uavVisibilityKm ?? 8.5}km vis
-            </div>
-          </div>
-        </button>
-      </div>
-
-      {/* Live Emergency Ticker & Mission Objectives Bar */}
-      <div className="shrink-0 bg-slate-950/90 border-b border-slate-800/80 px-3 lg:px-4 py-1 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/35 text-rose-300 font-bold text-[9px] uppercase tracking-wider shrink-0">
-            Live Feed
-          </span>
-          <span className="text-slate-300 truncate">
-            {state.messages[0]
-              ? `[${state.messages[0].from} → ${state.messages[0].to}] ${state.messages[0].title}: ${state.messages[0].detail}`
-              : 'Monitoring regional emergency telemetry...'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {[
-            {
-              label: '≥75% Relief',
-              done: metrics.fulfillmentRatePct >= 75,
-            },
-            {
-              label: 'Zero Blocked Orders',
-              done: state.orders.filter((o) => o.status === 'BLOCKED').length === 0,
-            },
-            {
-              label: 'All Hubs >1h Reserve',
-              done: state.hubs.every((h) => h.depletionHoursLeft >= 1),
-            },
-          ].map((obj) => (
-            <span
-              key={obj.label}
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-medium ${
-                obj.done
-                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                  : 'bg-slate-900 border-slate-700 text-slate-400'
-              }`}
-            >
-              <CheckCircle2 className="w-2.5 h-2.5" />
-              {obj.label}
-            </span>
-          ))}
-        </div>
-      </div>
+      <CommandHeader
+        state={state}
+        connected={connected}
+        mapMode={mapMode}
+        audioEnabled={audioEnabled}
+        replayOpen={replayOpen}
+        savedToast={savedToast}
+        onSelectScenario={(scenarioId) => {
+          setFocusedVehicleId(null);
+          void postJson('/api/v1/scenario', { scenarioId });
+        }}
+        onOpenTheaters={() => setShowTheaterModal(true)}
+        onSetMapMode={setMapMode}
+        onControl={(payload) => void postJson('/api/v1/control', payload)}
+        onToggleAudio={() => setAudioEnabled((a) => !a)}
+        onToggleReplay={() => setReplayOpen((r) => !r)}
+        onToggleShortcuts={() => setShowShortcuts((s) => !s)}
+        onSaveSnapshot={() => void handleSaveSnapshot()}
+      />
+      <TelemetryStrip state={state} onSyncLiveWeather={() => void syncLiveWeather()} />
 
       {/* Timeline Replay Scrubber (when active) */}
       {replayOpen && (
@@ -714,8 +341,10 @@ export function App() {
             ).map((t) => (
               <button
                 key={t.id}
+                id={`tab-${t.id}`}
                 role="tab"
                 aria-selected={rightTab === t.id}
+                aria-controls="console-tabpanel"
                 onClick={() => setRightTab(t.id)}
                 className={`px-2.5 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition ${
                   rightTab === t.id
@@ -732,6 +361,12 @@ export function App() {
             ))}
           </div>
 
+          <div
+            id="console-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`tab-${rightTab}`}
+            className="flex-1 min-h-0 flex flex-col"
+          >
           {rightTab === 'COMMS' ? (
             <SwarmCommsPanel
               messages={state.messages}
@@ -778,6 +413,7 @@ export function App() {
               }
             />
           )}
+          </div>
         </aside>
       </main>
 
@@ -794,16 +430,18 @@ export function App() {
       )}
 
       {showShortcuts && (
-        <div
-          className="fixed inset-0 z-[2200] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowShortcuts(false)}
-        >
+        <div className="fixed inset-0 z-[2200] flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close keyboard shortcuts"
+            onClick={() => setShowShortcuts(false)}
+            className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm cursor-default"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Keyboard Shortcuts"
-            className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3 text-xs shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 w-full max-w-sm bg-slate-900 border border-slate-700 rounded-2xl p-4 space-y-3 text-xs shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <span className="font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">

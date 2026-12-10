@@ -66,3 +66,13 @@ This document captures concrete architectural, algorithmic, and UX improvements 
   - `npm run verify`: `tsc --noEmit` (0 errors), Vitest `4 files / 22 tests passed`, and `tsc -b && vite build` succeeded.
   - `npm run test:e2e`: `3 passed` (`tests/e2e/pathweave.spec.ts`, 0 skipped) against `http://localhost:8000`.
 - **Status**: `[x] Implemented & Verified`
+
+### 11. Full ESLint + WCAG 2.1 AA Axe Gate, Deep Modularization & AI/Dashboard Coverage
+- **Gaps Addressed**:
+  - **Code Quality & ESLint**: Extracted `server/engine/swarmKinematics.ts`, `swarmChaos.ts`, and `swarmDispatch.ts` (`swarmEngine.ts` reduced to 595 lines), plus `src/components/CommandHeader.tsx`, `TelemetryStrip.tsx`, `TacticalSvgLayers.tsx`, and `SitrepTabPanel.tsx` (`App.tsx` reduced to 482 lines, `TacticalMap.tsx` to 299 lines, `OperationsDrawer.tsx` to 346 lines). Added ESLint 9 (`typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y`) via `eslint.config.js` and `npm run lint` in `package.json` and `.github/workflows/ci.yml`, resolving all React Hooks & a11y lint rules.
+  - **WCAG 2.1 AA Accessibility**: Added keyboard `role="button"`, `tabIndex={0}`, `aria-label`, and `Enter`/`Space` handling to SVG corridors, nodes, depots, hubs, and vehicles (`TacticalSvgLayers.tsx`); fixed modal backdrop semantics (`SwarmCarousels.tsx`, `App.tsx`); added `aria-controls`/`role="tabpanel"` wiring, `aria-live="polite"` live feed region, underline link styling (`AuthPage.tsx`), and `@axe-core/playwright` WCAG 2.1 AA checks across Dark/Light themes and Dashboard.
+  - **Testing & Coverage**: Added `tests/aiAndPersistence.test.ts` (AI deterministic synthesis, drill calibration, recovery schedules, and hybrid persistence ownership/CRUD), `@vitest/coverage-v8` (`npm run test:coverage`), and an unattended Command Center dashboard E2E spec covering SVG keyboard inspection, console tabs, and Axe checks.
+- **Verification**:
+  - `npm run verify`: `eslint .` (**0 errors, 0 warnings**), `tsc --noEmit` (**0 errors**), `vitest run` (**5 files / 25 tests passed**), and `tsc -b && vite build` succeeded.
+  - `npm run test:e2e`: **4 passed (`25.6s`, 0 skipped)** including `@axe-core/playwright` WCAG 2.1 AA audits on Landing (Dark & Light), Login, Register, and Command Center Dashboard.
+- **Status**: `[x] Implemented & Verified`

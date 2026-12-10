@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { PortalNav } from '../components/PortalNav';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabaseClient';
@@ -42,18 +42,28 @@ export const HistoryPage: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [newNote, setNewNote] = useState('');
 
-  const loadAll = async () => {
+  const loadAll = useCallback(async () => {
     const [mRes, nRes] = await Promise.all([
       apiFetch('/api/v1/missions'),
       apiFetch('/api/v1/notes'),
     ]);
     if (mRes.ok) setMissions((await mRes.json()) as SavedMission[]);
     if (nRes.ok) setNotes((await nRes.json()) as FieldNote[]);
-  };
+  }, [apiFetch]);
 
   useEffect(() => {
-    void loadAll();
-  }, []);
+    let active = true;
+    void Promise.all([apiFetch('/api/v1/missions'), apiFetch('/api/v1/notes')])
+      .then(async ([mRes, nRes]) => {
+        if (!active) return;
+        if (mRes.ok) setMissions((await mRes.json()) as SavedMission[]);
+        if (nRes.ok) setNotes((await nRes.json()) as FieldNote[]);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [apiFetch]);
 
   // Subscribe to Supabase Realtime updates scoped to current user's missions
   useEffect(() => {
@@ -77,7 +87,7 @@ export const HistoryPage: React.FC = () => {
     return () => {
       void supabase?.removeChannel(channel);
     };
-  }, [user]);
+  }, [user, loadAll]);
 
   const handleSaveSnapshot = async (e: React.FormEvent) => {
     e.preventDefault();

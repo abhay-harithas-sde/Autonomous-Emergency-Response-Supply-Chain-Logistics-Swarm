@@ -25,12 +25,7 @@ export function Carousel<T>({
   const trackRef = useRef<HTMLDivElement | null>(null);
 
   const maxIndex = Math.max(0, items.length - cardsPerView);
-
-  useEffect(() => {
-    if (activeIndex > maxIndex) {
-      setActiveIndex(maxIndex);
-    }
-  }, [activeIndex, maxIndex]);
+  const clampedIndex = Math.min(activeIndex, maxIndex);
 
   useEffect(() => {
     if (!autoPlay || autoPlayMs <= 0 || maxIndex === 0) return;
@@ -56,7 +51,7 @@ export function Carousel<T>({
 
   useEffect(() => {
     if (trackRef.current) {
-      const child = trackRef.current.children[activeIndex] as HTMLElement | undefined;
+      const child = trackRef.current.children[clampedIndex] as HTMLElement | undefined;
       if (child) {
         trackRef.current.scrollTo({
           left: child.offsetLeft,
@@ -64,7 +59,7 @@ export function Carousel<T>({
         });
       }
     }
-  }, [activeIndex]);
+  }, [clampedIndex]);
 
   const basisClass =
     cardsPerView === 1
@@ -91,11 +86,11 @@ export function Carousel<T>({
             </button>
           )}
           <span className="text-[10px] font-mono text-slate-400 px-1">
-            {items.length === 0 ? 0 : activeIndex + 1}/{Math.max(1, maxIndex + 1)}
+            {items.length === 0 ? 0 : clampedIndex + 1}/{Math.max(1, maxIndex + 1)}
           </span>
           <button
             type="button"
-            onClick={() => goTo(activeIndex <= 0 ? maxIndex : activeIndex - 1)}
+            onClick={() => goTo(clampedIndex <= 0 ? maxIndex : clampedIndex - 1)}
             disabled={items.length <= cardsPerView}
             aria-label="Previous slide"
             className="p-1 rounded-md bg-slate-900 border border-slate-700/80 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40 cursor-pointer"
@@ -104,7 +99,7 @@ export function Carousel<T>({
           </button>
           <button
             type="button"
-            onClick={() => goTo(activeIndex >= maxIndex ? 0 : activeIndex + 1)}
+            onClick={() => goTo(clampedIndex >= maxIndex ? 0 : clampedIndex + 1)}
             disabled={items.length <= cardsPerView}
             aria-label="Next slide"
             className="p-1 rounded-md bg-slate-900 border border-slate-700/80 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40 cursor-pointer"
@@ -124,7 +119,7 @@ export function Carousel<T>({
             key={keyExtractor(item)}
             className={`shrink-0 snap-start ${basisClass}`}
           >
-            {renderItem(item, idx, idx === activeIndex)}
+            {renderItem(item, idx, idx === clampedIndex)}
           </div>
         ))}
       </div>
@@ -139,7 +134,7 @@ export function Carousel<T>({
               onClick={() => goTo(idx)}
               aria-label={`Slide ${idx + 1}`}
               className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                idx === activeIndex
+                idx === clampedIndex
                   ? 'w-5 bg-cyan-400'
                   : 'w-1.5 bg-slate-700 hover:bg-slate-500'
               }`}

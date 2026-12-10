@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import type { CommanderRank, DemoAccessCodeSummary, EffectiveAuthRank } from '@shared/types';
 import { Ban, Copy, KeyRound, Lock, PlusCircle, UserCog } from 'lucide-react';
@@ -33,19 +33,20 @@ export const AdminCodeVault: React.FC<AdminCodeVaultProps> = ({
   const [targetRank, setTargetRank] = useState<CommanderRank>('ADMIN');
   const [rankMsg, setRankMsg] = useState<string | null>(null);
 
-  const loadAdminCodes = useCallback(async () => {
-    const res = await apiFetch('/api/v1/admin/demo-codes');
-    if (res.ok) {
-      const data = (await res.json()) as { codes?: DemoAccessCodeSummary[] };
-      setDemoCodes(data.codes ?? []);
-    }
-  }, [apiFetch]);
-
   useEffect(() => {
-    if (canManageDemoCodes) {
-      void loadAdminCodes();
-    }
-  }, [canManageDemoCodes, loadAdminCodes]);
+    if (!canManageDemoCodes) return;
+    let active = true;
+    void apiFetch('/api/v1/admin/demo-codes')
+      .then(async (res) => {
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as { codes?: DemoAccessCodeSummary[] };
+        if (active) setDemoCodes(data.codes ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [canManageDemoCodes, apiFetch]);
 
   const handleGenerateCode = async (e: React.FormEvent) => {
     e.preventDefault();

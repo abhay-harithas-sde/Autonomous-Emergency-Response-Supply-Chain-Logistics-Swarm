@@ -4,9 +4,7 @@ import {
   IndiaGovTelemetry,
   LiveSatelliteTelemetry,
   LiveWeatherTelemetry,
-  MapNode,
   MessageType,
-  PendingDecision,
   PriorityLevel,
   ReliefOrder,
   ReplayFrame,
@@ -15,13 +13,8 @@ import {
   SUPPLY_META,
   SupplyType,
   SwarmMessage,
-  SupplierDepot,
-  Vehicle,
-  WeatherCell,
-  WeatherHazardType,
 } from '../../shared/types';
 import { buildScenario } from '../../shared/scenarios';
-import { canVehicleUseEdge, findOptimalRoute } from './pathfinder';
 import { buildSyntheticWeather } from './weatherIntegration';
 import { buildSyntheticSatelliteTelemetry } from './satelliteIntegration';
 import {
@@ -30,11 +23,17 @@ import {
 } from './geoNavIntegrations';
 import { advanceWeatherCellsInPlace, evaluateNetworkHazards } from './swarmHazards';
 import { computeMetricsSnapshot } from './swarmMetrics';
+import { applyChaosDisruption, type ChaosDisruptionEvent } from './swarmChaos';
+import {
+  approvePendingDispatch,
+  executeDispatchCycle,
+  rejectPendingDispatch,
+} from './swarmDispatch';
+import { advanceAllVehicles, executeVehicleCommand } from './swarmKinematics';
 import {
   computeRouteComparison,
   generateOrdersFromHubDeficits,
   PRIORITY_RANK,
-  selectBestDispatchPlan,
 } from './swarmPlanner';
 
 export class SwarmSimulationEngine {
@@ -377,472 +376,27 @@ export class SwarmSimulationEngine {
   }
 
   private runDispatchCycle(): void {
-    const pending = this.state.orders
-      .filter((o) => o.status === 'PENDING_TRIAGE' || o.status === 'SOURCING' || o.status === 'BLOCKED')
-      .sort((a, b) => PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority]);
-
-    for (const order of pending) {
-      this.processOrder(order);
-    }
-  }
-
-  private processOrder(order: ReliefOrder): void {
-    const hub = this.state.hubs.find((h) => h.id === order.hubId);
-    if (!hub) return;
-
-    const meta = SUPPLY_META[order.supply];
-    // 1. BROKER-INV: find eligible depots with stock
-    const candidateDepots = this.state.depots
-      .filter((d) => {
-        if (!d.online) return false;
-        if (meta.coldChain && !d.coldChainCapable) return false;
-        const avail = d.inventory[order.supply] - d.reserved[order.supply];
-        return avail > 0;
-      })
-      .sort((a, b) => {
-        const avA = a.inventory[order.supply] - a.reserved[order.supply];
-        const avB = b.inventory[order.supply] - b.reserved[order.supply];
-        return avB - avA;
-      });
-
-    if (candidateDepots.length === 0) {
-      if (order.status !== 'BLOCKED') {
-        order.status = 'BLOCKED';
-        order.reasoning = `No online regional supplier currently holds unreserved ${meta.label}.`;
-        this.logMessage(
-          'BROKER-INV',
-          'ORCHESTRATOR-CMD',
-          'INVENTORY_BID',
-          'warning',
-          `Supply Shortage for ${order.id}`,
-          `${hub.name} needs ${order.quantity} ${meta.unit} of ${meta.short}, but all depots are depleted or offline.`,
-          { relatedOrderId: order.id }
-        );
-      }
-      return;
-    }
-
-    // 2. DISPATCH-FLT + PATHFINDER-NAV: evaluate (depot, idle vehicle) pairs
-    const idleVehicles = this.state.vehicles.filter((v) => v.status === 'IDLE');
-    if (idleVehicles.length === 0) {
-      order.status = 'SOURCING';
-      order.reasoning = 'Inventory located; awaiting next available convoy vehicle.';
-      return;
-    }
-
-    const bestPlan = selectBestDispatchPlan(
-      order,
-      hub.nodeId,
-      candidateDepots,
-      idleVehicles,
-      this.state.nodes,
-      this.state.edges
-    );
-
-    if (!bestPlan) {
-      order.status = 'BLOCKED';
-      order.reasoning = `All ground/air routes from stocked depots to ${hub.name} are currently severed or lack suitable ${meta.coldChain ? 'cold-chain' : 'available'} vehicles.`;
-      this.logMessage(
-        'PATHFINDER-NAV',
-        'ORCHESTRATOR-CMD',
-        'ROUTE_COMPUTED',
-        'critical',
-        `No Safe Route to ${hub.name}`,
-        order.reasoning,
-        { relatedOrderId: order.id }
-      );
-      return;
-    }
-
-    // Reserve inventory & split remainder if depot/vehicle only covers partial batch
-    const originalQty = order.quantity;
-    bestPlan.depot.reserved[order.supply] += bestPlan.allocQty;
-    order.quantity = bestPlan.allocQty;
-    order.assignedDepotId = bestPlan.depot.id;
-    order.assignedDepotName = bestPlan.depot.name;
-    order.assignedVehicleId = bestPlan.vehicle.id;
-    order.assignedVehicleCallsign = bestPlan.vehicle.callsign;
-    order.routeSafetyScore = bestPlan.safetyScore;
-    order.etaMinutes = bestPlan.etaMinutes;
-    order.blockedShortcutReason = bestPlan.blockedShortcutReason;
-
-    if (bestPlan.allocQty < originalQty) {
-      const splitRemainder = originalQty - bestPlan.allocQty;
-      const splitOrder: ReliefOrder = {
-        id: this.nextId('ORD'),
-        hubId: hub.id,
-        hubName: hub.name,
-        supply: order.supply,
-        quantity: splitRemainder,
-        fulfilledQuantity: 0,
-        priority: order.priority,
-        status: 'PENDING_TRIAGE',
-        rerouteCount: 0,
-        createdAtTick: this.state.tick,
-        reasoning: `Split-sourcing remainder (${splitRemainder} ${meta.unit}) from secondary depot after ${bestPlan.depot.name} allocated ${bestPlan.allocQty}.`,
-      };
-      this.state.orders.push(splitOrder);
-      this.logMessage(
-        'BROKER-INV',
-        'ORCHESTRATOR-CMD',
-        'INVENTORY_BID',
-        'info',
-        `Multi-Depot Split Order ${splitOrder.id}`,
-        `${bestPlan.depot.name}/${bestPlan.vehicle.callsign} carrying ${bestPlan.allocQty} ${meta.unit}; spawned split order ${splitOrder.id} for remaining ${splitRemainder} ${meta.unit}.`,
-        { relatedOrderId: splitOrder.id }
-      );
-    }
-
-    const routeDesc = `${bestPlan.depot.name} → ${hub.name} via ${bestPlan.fullNodeIds.length} waypoints (${bestPlan.etaMinutes}m ETA, ${bestPlan.safetyScore}% safety)${
-      bestPlan.blockedShortcutReason ? `. ${bestPlan.blockedShortcutReason}` : ''
-    }`;
-
-    if (
-      this.state.autonomyMode === 'SUPERVISED' &&
-      (order.priority === 'CRITICAL' || bestPlan.safetyScore < 85)
-    ) {
-      order.status = 'AWAITING_APPROVAL';
-      order.reasoning = `Awaiting operator sign-off: ${routeDesc}`;
-      bestPlan.vehicle.status = 'REROUTING'; // hold asset until approved
-      bestPlan.vehicle.assignedOrderId = order.id;
-
-      const decision: PendingDecision = {
-        id: this.nextId('DEC'),
-        createdAtTick: this.state.tick,
-        agent: 'ORCHESTRATOR-CMD',
-        title: `Approve ${bestPlan.vehicle.callsign} → ${hub.name}`,
-        description: `Dispatch ${bestPlan.allocQty} ${meta.unit} ${meta.short} from ${bestPlan.depot.name} (${bestPlan.safetyScore}% route safety, ${bestPlan.etaMinutes} min ETA).`,
-        orderId: order.id,
-        proposedDepotId: bestPlan.depot.id,
-        proposedVehicleId: bestPlan.vehicle.id,
-        proposedRouteNodeIds: bestPlan.fullNodeIds,
-        proposedRouteEdgeIds: bestPlan.fullEdgeIds,
-        safetyScore: bestPlan.safetyScore,
-        etaMinutes: bestPlan.etaMinutes,
-      };
-      this.state.pendingDecisions.push(decision);
-      this.logMessage(
-        'ORCHESTRATOR-CMD',
-        'ALL',
-        'TRIAGE_DECISION',
-        'warning',
-        `Approval Needed: ${order.id}`,
-        decision.description,
-        { relatedOrderId: order.id, relatedVehicleId: bestPlan.vehicle.id }
-      );
-      return;
-    }
-
-    this.commitDispatch(order, bestPlan.depot, bestPlan.vehicle, bestPlan.fullNodeIds, bestPlan.fullEdgeIds, routeDesc);
-  }
-
-  private commitDispatch(
-    order: ReliefOrder,
-    depot: SupplierDepot,
-    vehicle: Vehicle,
-    routeNodeIds: string[],
-    routeEdgeIds: string[],
-    routeDesc: string
-  ): void {
-    const meta = SUPPLY_META[order.supply];
-    order.status = 'IN_TRANSIT';
-    order.reasoning = routeDesc;
-
-    vehicle.status = 'EN_ROUTE';
-    vehicle.assignedOrderId = order.id;
-    vehicle.routeNodeIds = routeNodeIds;
-    vehicle.routeEdgeIds = routeEdgeIds;
-    vehicle.routeIndex = 0;
-    vehicle.edgeProgress = 0;
-    vehicle.cargo = [{ supply: order.supply, quantity: order.quantity }];
-
-    this.logMessage(
-      'BROKER-INV',
-      'DISPATCH-FLT',
-      'INVENTORY_BID',
-      'info',
-      `Stock Allocated: ${order.quantity} ${meta.short}`,
-      `${depot.name} committed ${order.quantity} ${meta.unit} of ${meta.label} for ${order.hubName}.`,
-      { relatedOrderId: order.id }
-    );
-
-    this.logMessage(
-      'PATHFINDER-NAV',
-      'DISPATCH-FLT',
-      'ROUTE_COMPUTED',
-      order.blockedShortcutReason ? 'warning' : 'info',
-      `Safe Route Locked (${order.routeSafetyScore}% Safety)`,
-      routeDesc,
-      { relatedOrderId: order.id, relatedVehicleId: vehicle.id }
-    );
-
-    this.logMessage(
-      'DISPATCH-FLT',
-      'ALL',
-      'DISPATCH_ORDER',
-      'success',
-      `Convoy ${vehicle.callsign} Dispatched`,
-      `${vehicle.type.replace('_', ' ')} rolling with ${order.quantity} ${meta.unit} → ${order.hubName} (ETA ${order.etaMinutes}m).`,
-      { relatedOrderId: order.id, relatedVehicleId: vehicle.id }
+    executeDispatchCycle(
+      this.state,
+      (prefix) => this.nextId(prefix),
+      (...args) => this.logMessage(...args)
     );
   }
 
   public approveDecision(decisionId: string, silent = false): SimulationState {
-    const idx = this.state.pendingDecisions.findIndex((d) => d.id === decisionId);
-    if (idx === -1) return this.getState();
-    const dec = this.state.pendingDecisions[idx];
-    this.state.pendingDecisions.splice(idx, 1);
-
-    const order = this.state.orders.find((o) => o.id === dec.orderId);
-    const depot = this.state.depots.find((d) => d.id === dec.proposedDepotId);
-    const vehicle = this.state.vehicles.find((v) => v.id === dec.proposedVehicleId);
-    if (order && depot && vehicle) {
-      if (!silent) {
-        this.logMessage(
-          'OPERATOR',
-          'DISPATCH-FLT',
-          'TRIAGE_DECISION',
-          'success',
-          `Operator Approved ${dec.orderId}`,
-          `Authorized ${vehicle.callsign} dispatch to ${order.hubName}.`,
-          { relatedOrderId: order.id, relatedVehicleId: vehicle.id }
-        );
-      }
-      this.commitDispatch(
-        order,
-        depot,
-        vehicle,
-        dec.proposedRouteNodeIds,
-        dec.proposedRouteEdgeIds,
-        order.reasoning.replace('Awaiting operator sign-off: ', '')
-      );
-    }
+    approvePendingDispatch(this.state, decisionId, silent, (...args) => this.logMessage(...args));
     this.emit();
     return this.getState();
   }
 
   public rejectDecision(decisionId: string): SimulationState {
-    const idx = this.state.pendingDecisions.findIndex((d) => d.id === decisionId);
-    if (idx === -1) return this.getState();
-    const dec = this.state.pendingDecisions[idx];
-    this.state.pendingDecisions.splice(idx, 1);
-
-    const order = this.state.orders.find((o) => o.id === dec.orderId);
-    const depot = this.state.depots.find((d) => d.id === dec.proposedDepotId);
-    const vehicle = this.state.vehicles.find((v) => v.id === dec.proposedVehicleId);
-    if (order && depot) {
-      depot.reserved[order.supply] = Math.max(0, depot.reserved[order.supply] - order.quantity);
-      order.status = 'BLOCKED';
-      order.reasoning = 'Operator declined proposed dispatch plan.';
-    }
-    if (vehicle) {
-      vehicle.status = 'IDLE';
-      vehicle.assignedOrderId = undefined;
-    }
-    this.logMessage(
-      'OPERATOR',
-      'ORCHESTRATOR-CMD',
-      'TRIAGE_DECISION',
-      'warning',
-      `Operator Rejected ${dec.orderId}`,
-      `Held convoy ${vehicle?.callsign ?? ''} and released depot reservation.`
-    );
+    rejectPendingDispatch(this.state, decisionId, (...args) => this.logMessage(...args));
     this.emit();
     return this.getState();
   }
 
   private advanceVehicles(): void {
-    const nodeMap = new Map(this.state.nodes.map((n) => [n.id, n]));
-    const edgeMap = new Map(this.state.edges.map((e) => [e.id, e]));
-
-    for (const vehicle of this.state.vehicles) {
-      if (vehicle.status !== 'EN_ROUTE') continue;
-      const order = this.state.orders.find((o) => o.id === vehicle.assignedOrderId);
-      if (!order) {
-        vehicle.status = 'IDLE';
-        continue;
-      }
-
-      // Check if remaining edges on route became impassable -> trigger dynamic mid-transit reroute!
-      const remainingEdges = vehicle.routeEdgeIds.slice(vehicle.routeIndex);
-      const hazardAhead = remainingEdges.some((eid) => {
-        const edge = edgeMap.get(eid);
-        return edge && !canVehicleUseEdge(edge, vehicle, false);
-      });
-
-      if (hazardAhead) {
-        this.rerouteActiveVehicle(vehicle, order, nodeMap);
-        if (vehicle.status !== 'EN_ROUTE') continue;
-      }
-
-      if (vehicle.routeIndex >= vehicle.routeEdgeIds.length) {
-        this.completeDelivery(vehicle, order);
-        continue;
-      }
-
-      const currentEdge = edgeMap.get(vehicle.routeEdgeIds[vehicle.routeIndex]);
-      const fromNodeId = vehicle.routeNodeIds[vehicle.routeIndex];
-      const toNodeId = vehicle.routeNodeIds[vehicle.routeIndex + 1];
-      const fromNode = nodeMap.get(fromNodeId);
-      const toNode = nodeMap.get(toNodeId);
-
-      if (!currentEdge || !fromNode || !toNode) {
-        this.completeDelivery(vehicle, order);
-        continue;
-      }
-
-      const effectiveSpeedKmh = vehicle.canFly
-        ? vehicle.speedKmh
-        : Math.min(vehicle.speedKmh, currentEdge.baseSpeedKmh) / Math.max(1, currentEdge.trafficFactor);
-
-      // 1 tick = 2 simulated minutes (1/30th of an hour)
-      const kmPerTick = effectiveSpeedKmh / 30;
-      const progressStep = kmPerTick / Math.max(4, currentEdge.distanceKm);
-
-      vehicle.edgeProgress += progressStep;
-      vehicle.distanceTraveledKm = Math.round((vehicle.distanceTraveledKm + kmPerTick) * 10) / 10;
-      vehicle.fuelPct = Math.max(18, Math.round((vehicle.fuelPct - 0.35) * 10) / 10);
-      if (vehicle.fuelPct <= 28) {
-        vehicle.fuelPct = 95;
-        this.logMessage(
-          'DISPATCH-FLT',
-          'ALL',
-          'SYSTEM',
-          'info',
-          `Auto-Refuel Support: ${vehicle.callsign}`,
-          `Low-fuel threshold (<28%) reached mid-mission. Forward support pod replenished ${vehicle.callsign} to 95%.`,
-          { relatedVehicleId: vehicle.id }
-        );
-      }
-      vehicle.headingDeg = (Math.atan2(toNode.y - fromNode.y, toNode.x - fromNode.x) * 180) / Math.PI;
-
-      if (vehicle.edgeProgress >= 1) {
-        vehicle.routeIndex += 1;
-        vehicle.edgeProgress = 0;
-        vehicle.currentNodeId = toNode.id;
-        vehicle.x = toNode.x;
-        vehicle.y = toNode.y;
-
-        if (vehicle.routeIndex >= vehicle.routeEdgeIds.length) {
-          this.completeDelivery(vehicle, order);
-        }
-      } else {
-        vehicle.x = fromNode.x + (toNode.x - fromNode.x) * vehicle.edgeProgress;
-        vehicle.y = fromNode.y + (toNode.y - fromNode.y) * vehicle.edgeProgress;
-      }
-    }
-  }
-
-  private rerouteActiveVehicle(
-    vehicle: Vehicle,
-    order: ReliefOrder,
-    nodeMap: Map<string, MapNode>
-  ): void {
-    const hub = this.state.hubs.find((h) => h.id === order.hubId);
-    if (!hub) return;
-
-    // Pick anchor node (nearest end of current edge or currentNodeId)
-    const nextNodeId = vehicle.routeNodeIds[vehicle.routeIndex + 1] ?? vehicle.currentNodeId;
-    const anchorNodeId =
-      vehicle.edgeProgress > 0.5 && nodeMap.has(nextNodeId) ? nextNodeId : vehicle.currentNodeId;
-
-    const newRoute = findOptimalRoute(
-      anchorNodeId,
-      hub.nodeId,
-      this.state.nodes,
-      this.state.edges,
-      vehicle
-    );
-
-    if (!newRoute.reachable) {
-      vehicle.status = 'IDLE';
-      vehicle.assignedOrderId = undefined;
-      order.status = 'BLOCKED';
-      order.reasoning = `Mid-transit hazard severed all paths for ${vehicle.callsign} toward ${hub.name}.`;
-      this.logMessage(
-        'PATHFINDER-NAV',
-        'ORCHESTRATOR-CMD',
-        'REROUTE_EXEC',
-        'critical',
-        `Convoy ${vehicle.callsign} Halted`,
-        order.reasoning,
-        { relatedOrderId: order.id, relatedVehicleId: vehicle.id }
-      );
-      return;
-    }
-
-    const anchorNode = nodeMap.get(anchorNodeId)!;
-    vehicle.currentNodeId = anchorNodeId;
-    vehicle.x = anchorNode.x;
-    vehicle.y = anchorNode.y;
-    vehicle.routeNodeIds = newRoute.nodeIds;
-    vehicle.routeEdgeIds = newRoute.edgeIds;
-    vehicle.routeIndex = 0;
-    vehicle.edgeProgress = 0;
-
-    order.rerouteCount += 1;
-    order.status = 'REROUTED';
-    order.etaMinutes = newRoute.etaMinutes;
-    order.routeSafetyScore = newRoute.safetyScore;
-    order.reasoning = `Dynamic detour #${order.rerouteCount} around newly blocked hazard (${newRoute.etaMinutes}m ETA, ${newRoute.safetyScore}% safety).`;
-
-    this.logMessage(
-      'PATHFINDER-NAV',
-      'DISPATCH-FLT',
-      'REROUTE_EXEC',
-      'warning',
-      `Dynamic Reroute: ${vehicle.callsign}`,
-      `Hazard detected on active corridor! Pivoted ${vehicle.callsign} onto safe detour via ${newRoute.nodeIds.join(' → ')} (${newRoute.safetyScore}% safety, ETA ${newRoute.etaMinutes}m).`,
-      { relatedOrderId: order.id, relatedVehicleId: vehicle.id }
-    );
-  }
-
-  private completeDelivery(vehicle: Vehicle, order: ReliefOrder): void {
-    const hub = this.state.hubs.find((h) => h.id === order.hubId);
-    const depot = this.state.depots.find((d) => d.id === order.assignedDepotId);
-    const meta = SUPPLY_META[order.supply];
-
-    if (depot) {
-      depot.inventory[order.supply] = Math.max(0, depot.inventory[order.supply] - order.quantity);
-      depot.reserved[order.supply] = Math.max(0, depot.reserved[order.supply] - order.quantity);
-    }
-
-    if (hub) {
-      hub.delivered[order.supply] += order.quantity;
-      hub.needs[order.supply] = Math.max(0, hub.needs[order.supply] - order.quantity);
-      hub.depletionHoursLeft = Math.min(24, Math.round((hub.depletionHoursLeft + 2.5) * 10) / 10);
-      vehicle.currentNodeId = hub.nodeId;
-      const hubNode = this.state.nodes.find((n) => n.id === hub.nodeId);
-      if (hubNode) {
-        vehicle.x = hubNode.x;
-        vehicle.y = hubNode.y;
-      }
-    }
-
-    order.fulfilledQuantity = order.quantity;
-    order.status = 'DELIVERED';
-    order.deliveredAtTick = this.state.tick;
-    order.etaMinutes = 0;
-
-    vehicle.status = 'IDLE';
-    vehicle.assignedOrderId = undefined;
-    vehicle.cargo = [];
-    vehicle.routeNodeIds = [];
-    vehicle.routeEdgeIds = [];
-    vehicle.routeIndex = 0;
-    vehicle.edgeProgress = 0;
-    vehicle.totalDeliveries += 1;
-    vehicle.fuelPct = Math.min(100, vehicle.fuelPct + 12); // field refueling
-
-    this.logMessage(
-      'DISPATCH-FLT',
-      'ORCHESTRATOR-CMD',
-      'DISPATCH_ORDER',
-      'success',
-      `Delivered to ${order.hubName}`,
-      `${vehicle.callsign} unloaded ${order.quantity} ${meta.unit} of ${meta.label}. Ready for next swarm assignment.`,
-      { relatedOrderId: order.id, relatedVehicleId: vehicle.id }
-    );
+    advanceAllVehicles(this.state, (...args) => this.logMessage(...args));
   }
 
   public createManualOrder(input: {
@@ -890,129 +444,13 @@ export class SwarmSimulationEngine {
     return this.getState();
   }
 
-  public injectChaosEvent(event: {
-    type: 'FLASH_FLOOD' | 'BRIDGE_COLLAPSE' | 'DEMAND_SPIKE' | 'DEPOT_OUTAGE' | 'CLEAR_MANUAL';
-    x?: number;
-    y?: number;
-    edgeId?: string;
-    hubId?: string;
-    depotId?: string;
-  }): SimulationState {
-    if (event.type === 'FLASH_FLOOD') {
-      const cell: WeatherCell = {
-        id: this.nextId('WX'),
-        name: `Flash Flood Cell #${this.state.weatherCells.length + 1}`,
-        type: 'FLASH_FLOOD' as WeatherHazardType,
-        x: event.x ?? 480,
-        y: event.y ?? 300,
-        radius: 90,
-        vx: (Math.random() - 0.5) * 2.2,
-        vy: (Math.random() - 0.5) * 2.2,
-        severity: 5,
-        rainfallMmHr: 135,
-        windKmh: 95,
-        active: true,
-      };
-      this.state.weatherCells.push(cell);
-      this.logMessage(
-        'SENTINEL-WX',
-        'ALL',
-        'HAZARD_ALERT',
-        'critical',
-        `Sudden Flash Flood Spawned`,
-        `${cell.name} detected at (${Math.round(cell.x)}, ${Math.round(cell.y)}) with ${cell.rainfallMmHr}mm/hr rainfall.`,
-      );
-      this.evaluateWeatherImpact(true);
-    } else if (event.type === 'BRIDGE_COLLAPSE') {
-      const targetEdge =
-        this.state.edges.find((e) => e.id === event.edgeId) ??
-        this.state.edges.find((e) => e.roadType === 'BRIDGE' && e.status !== 'BLOCKED') ??
-        this.state.edges.find((e) => e.roadType !== 'AIR_CORRIDOR' && e.status !== 'BLOCKED');
-
-      if (targetEdge) {
-        targetEdge.manuallyBlocked = true;
-        targetEdge.status = 'BLOCKED';
-        targetEdge.hazardReason = 'Structural Collapse / Washout';
-        this.logMessage(
-          'SENTINEL-WX',
-          'PATHFINDER-NAV',
-          'HAZARD_ALERT',
-          'critical',
-          `Infrastructure Failure: ${targetEdge.from}↔${targetEdge.to}`,
-          `Structural collapse reported on segment ${targetEdge.id}. Ground & amphibious traffic prohibited.`,
-        );
-      }
-    } else if (event.type === 'DEMAND_SPIKE') {
-      const hub =
-        this.state.hubs.find((h) => h.id === event.hubId) ??
-        this.state.hubs[Math.floor(Math.random() * this.state.hubs.length)];
-      if (hub) {
-        hub.priority = 'CRITICAL';
-        hub.depletionHoursLeft = Math.min(hub.depletionHoursLeft, 2.0);
-        hub.needs.MEDICAL_KITS += 65;
-        hub.needs.COLD_CHAIN_MEDS += 30;
-        hub.needs.CLEAN_WATER += 90;
-        this.logMessage(
-          'ORCHESTRATOR-CMD',
-          'BROKER-INV',
-          'TRIAGE_DECISION',
-          'critical',
-          `Surge Event at ${hub.name}`,
-          `Mass casualty / evacuee surge! Added +65 MED, +30 COLD, +90 H2O to critical triage queue.`
-        );
-        this.generateOrdersFromHubs();
-      }
-    } else if (event.type === 'DEPOT_OUTAGE') {
-      const depot =
-        this.state.depots.find((d) => d.id === event.depotId) ??
-        this.state.depots.find((d) => d.online);
-      if (depot) {
-        depot.online = false;
-        this.logMessage(
-          'BROKER-INV',
-          'ORCHESTRATOR-CMD',
-          'INVENTORY_BID',
-          'critical',
-          `Supplier Offline: ${depot.name}`,
-          `Power/road failure knocked ${depot.name} offline. Re-allocating pending orders to backup regional suppliers.`
-        );
-      }
-    } else if (event.type === 'CLEAR_MANUAL') {
-      for (const edge of this.state.edges) {
-        edge.manuallyBlocked = false;
-      }
-      for (const depot of this.state.depots) {
-        depot.online = true;
-      }
-      if (this.state.weatherCells.length > 2) {
-        this.state.weatherCells = this.state.weatherCells.slice(0, 2);
-      }
-      this.evaluateWeatherImpact(true);
-      this.logMessage(
-        'OPERATOR',
-        'ALL',
-        'SYSTEM',
-        'info',
-        'Emergency Overrides Cleared',
-        'Restored offline depots and cleared manual roadblocks.'
-      );
-    }
-
-    // Trigger immediate swarm reaction
-    const nodeMap = new Map(this.state.nodes.map((n) => [n.id, n]));
-    const edgeMap = new Map(this.state.edges.map((e) => [e.id, e]));
-    for (const v of this.state.vehicles) {
-      if (v.status === 'EN_ROUTE') {
-        const remaining = v.routeEdgeIds.slice(v.routeIndex);
-        if (remaining.some((eid) => {
-          const edge = edgeMap.get(eid);
-          return edge && !canVehicleUseEdge(edge, v, false);
-        })) {
-          const order = this.state.orders.find((o) => o.id === v.assignedOrderId);
-          if (order) this.rerouteActiveVehicle(v, order, nodeMap);
-        }
-      }
-    }
+  public injectChaosEvent(event: ChaosDisruptionEvent): SimulationState {
+    applyChaosDisruption(this.state, event, {
+      nextId: (prefix) => this.nextId(prefix),
+      log: (...args) => this.logMessage(...args),
+      evaluateWeatherImpact: (announce) => this.evaluateWeatherImpact(announce),
+      generateOrdersFromHubs: () => this.generateOrdersFromHubs(),
+    });
     this.runDispatchCycle();
     this.recomputeMetrics(true);
     this.emit();
@@ -1126,61 +564,7 @@ export class SwarmSimulationEngine {
   }
 
   public vehicleAction(vehicleId: string, action: 'REFUEL' | 'RECALL'): SimulationState {
-    const vehicle = this.state.vehicles.find((v) => v.id === vehicleId);
-    if (!vehicle) return this.getState();
-
-    if (action === 'REFUEL') {
-      vehicle.fuelPct = 100;
-      this.logMessage(
-        'OPERATOR',
-        'DISPATCH-FLT',
-        'SYSTEM',
-        'info',
-        `Field Refuel: ${vehicle.callsign}`,
-        `Emergency fuel pod topped ${vehicle.callsign} to 100%.`,
-        { relatedVehicleId: vehicle.id }
-      );
-    } else if (action === 'RECALL') {
-      const depot = this.state.depots.find((d) => d.id === vehicle.homeDepotId) ?? this.state.depots[0];
-      if (vehicle.assignedOrderId) {
-        const order = this.state.orders.find((o) => o.id === vehicle.assignedOrderId);
-        if (order) {
-          order.status = 'PENDING_TRIAGE';
-          order.assignedVehicleId = undefined;
-          order.assignedVehicleCallsign = undefined;
-          if (order.assignedDepotId) {
-            const d = this.state.depots.find((dep) => dep.id === order.assignedDepotId);
-            if (d) d.reserved[order.supply] = Math.max(0, d.reserved[order.supply] - order.quantity);
-          }
-        }
-      }
-      if (depot) {
-        const homeNode = this.state.nodes.find((n) => n.id === depot.nodeId);
-        if (homeNode) {
-          vehicle.currentNodeId = homeNode.id;
-          vehicle.x = homeNode.x;
-          vehicle.y = homeNode.y;
-        }
-      }
-      vehicle.status = 'IDLE';
-      vehicle.assignedOrderId = undefined;
-      vehicle.cargo = [];
-      vehicle.routeNodeIds = [];
-      vehicle.routeEdgeIds = [];
-      vehicle.routeIndex = 0;
-      vehicle.edgeProgress = 0;
-      vehicle.fuelPct = 100;
-      this.logMessage(
-        'OPERATOR',
-        'DISPATCH-FLT',
-        'DISPATCH_ORDER',
-        'warning',
-        `Recalled ${vehicle.callsign}`,
-        `Returned ${vehicle.callsign} to home depot standby and released order for swarm re-triage.`,
-        { relatedVehicleId: vehicle.id }
-      );
-    }
-
+    executeVehicleCommand(this.state, vehicleId, action, (...args) => this.logMessage(...args));
     this.recomputeMetrics(false);
     this.emit();
     return this.getState();

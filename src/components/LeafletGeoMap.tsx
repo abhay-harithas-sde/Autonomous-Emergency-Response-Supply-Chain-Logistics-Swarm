@@ -37,9 +37,11 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
 
   const { theme } = useTheme();
   const [dropFloodMode, setDropFloodMode] = useState(false);
-  const [tileStyle, setTileStyle] = useState<'DARK' | 'OSM' | 'SATELLITE' | 'BHUVAN_GOV'>(
-    theme === 'light' ? 'OSM' : 'DARK'
+  const [customTile, setCustomTile] = useState<'DARK' | 'OSM' | 'SATELLITE' | 'BHUVAN_GOV' | null>(
+    null
   );
+  const tileStyle = customTile ?? (theme === 'light' ? 'OSM' : 'DARK');
+  const initialAnchorRef = useRef(state.geoAnchor);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showBhuvanRoads, setShowBhuvanRoads] = useState(false);
   const [deviceFix, setDeviceFix] = useState<{ lat: number; lng: number; accuracyM: number } | null>(
@@ -48,25 +50,17 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
   const [locating, setLocating] = useState(false);
 
   useEffect(() => {
-    setTileStyle((prev) =>
-      prev === 'SATELLITE' || prev === 'BHUVAN_GOV'
-        ? prev
-        : theme === 'light'
-          ? 'OSM'
-          : 'DARK'
-    );
-  }, [theme]);
-
-  dropFloodRef.current = dropFloodMode;
-  anchorRef.current = state.geoAnchor;
+    dropFloodRef.current = dropFloodMode;
+    anchorRef.current = state.geoAnchor;
+  }, [dropFloodMode, state.geoAnchor]);
 
   // Initialize Leaflet map once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [state.geoAnchor.lat, state.geoAnchor.lng],
-      zoom: state.geoAnchor.zoom,
+      center: [initialAnchorRef.current.lat, initialAnchorRef.current.lng],
+      zoom: initialAnchorRef.current.zoom,
       zoomControl: true,
       attributionControl: true,
     });
@@ -435,15 +429,16 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
           <button
             aria-label="Cycle map imagery style"
             onClick={() =>
-              setTileStyle((s) =>
-                s === 'DARK'
+              setCustomTile((prev) => {
+                const s = prev ?? (theme === 'light' ? 'OSM' : 'DARK');
+                return s === 'DARK'
                   ? 'SATELLITE'
                   : s === 'SATELLITE'
                     ? 'BHUVAN_GOV'
                     : s === 'BHUVAN_GOV'
                       ? 'OSM'
-                      : 'DARK'
-              )
+                      : 'DARK';
+              })
             }
             className={`px-2 py-1 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition ${
               tileStyle === 'BHUVAN_GOV'

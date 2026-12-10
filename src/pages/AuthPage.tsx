@@ -286,14 +286,14 @@ export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => 
           {mode === 'register' ? (
             <>
               Already registered?{' '}
-              <Link to="/login" className="text-cyan-300 hover:underline">
+              <Link to="/login" className="text-cyan-300 underline font-medium hover:text-cyan-200">
                 Sign In
               </Link>
             </>
           ) : (
             <>
               New commander?{' '}
-              <Link to="/register" className="text-cyan-300 hover:underline">
+              <Link to="/register" className="text-cyan-300 underline font-medium hover:text-cyan-200">
                 Create an account
               </Link>
             </>

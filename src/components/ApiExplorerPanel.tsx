@@ -68,24 +68,34 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
   const [copied, setCopied] = useState(false);
   const [syncingIndiaGov, setSyncingIndiaGov] = useState(false);
 
-  const loadResilience = async () => {
+  const refreshResilience = async () => {
     try {
       const r = await apiFetch('/api/v1/system/resilience');
       if (r.ok) setResilience((await r.json()) as ResiliencePayload);
     } catch {
-      // ignore
+      // ignore background status polling failure
     }
   };
 
   useEffect(() => {
-    void loadResilience();
-  }, [state.tick]);
+    let active = true;
+    void apiFetch('/api/v1/system/resilience')
+      .then(async (r) => {
+        if (r.ok && active) {
+          setResilience((await r.json()) as ResiliencePayload);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, state.tick]);
 
   const handleSync = async () => {
     setSyncingWx(true);
     try {
       await onSyncLiveWeather();
-      await loadResilience();
+      await refreshResilience();
     } finally {
       setSyncingWx(false);
     }
@@ -95,7 +105,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
     setSyncingIndiaGov(true);
     try {
       await apiFetch('/api/v1/india-gov/sync', { method: 'POST' });
-      await loadResilience();
+      await refreshResilience();
     } finally {
       setSyncingIndiaGov(false);
     }
@@ -451,7 +461,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
-          <pre className="p-2 text-[10px] font-mono text-sky-200 overflow-x-auto leading-relaxed">
+          <pre className="p-2 text-[10px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
             {codeSnippet}
           </pre>
         </div>
@@ -477,7 +487,12 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
               </span>
               <span className="text-slate-400">{apiMeta.ms} ms</span>
             </div>
-            <pre className="max-h-48 overflow-auto p-2 rounded-lg bg-slate-950 border border-slate-800 text-[10px] font-mono text-cyan-200 leading-relaxed">
+            <pre
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+              tabIndex={0}
+              aria-label="API JSON response"
+              className="max-h-48 overflow-auto p-2 rounded-lg bg-slate-950 border border-slate-800 text-[10px] font-mono text-cyan-200 whitespace-pre-wrap break-words leading-relaxed"
+            >
               {apiResponse}
             </pre>
           </div>
