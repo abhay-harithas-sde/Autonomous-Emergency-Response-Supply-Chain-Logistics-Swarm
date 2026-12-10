@@ -106,6 +106,52 @@ export type Database = {
         }
         Relationships: []
       }
+      demo_access_codes: {
+        Row: {
+          code_hash: string
+          code_prefix: string
+          created_at: string
+          created_by: string
+          created_by_email: string
+          created_by_rank: string
+          expires_at: string
+          id: string
+          label: string
+          max_uses: number
+          revoked: boolean
+          uses_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          code_hash: string
+          code_prefix: string
+          created_at?: string
+          created_by: string
+          created_by_email: string
+          created_by_rank: string
+          expires_at: string
+          id?: string
+          label?: string
+          max_uses?: number
+          revoked?: boolean
+          uses_count?: number
+        }
+        Update: {
+          code_hash?: string
+          code_prefix?: string
+          created_at?: string
+          created_by?: string
+          created_by_email?: string
+          created_by_rank?: string
+          expires_at?: string
+          id?: string
+          label?: string
+          max_uses?: number
+          revoked?: boolean
+          uses_count?: number
+        }
+        Relationships: []
+      }
       mission_notes: {
         Row: {
           created_at: string | null
@@ -201,6 +247,7 @@ export type Database = {
           id: string
           onboarding_completed: boolean | null
           preferred_scenario: string | null
+          rank_role: string
           updated_at: string | null
         }
         ComputedFields: never
@@ -215,6 +262,7 @@ export type Database = {
           id: string
           onboarding_completed?: boolean | null
           preferred_scenario?: string | null
+          rank_role?: string
           updated_at?: string | null
         }
         Update: {
@@ -228,6 +276,7 @@ export type Database = {
           id?: string
           onboarding_completed?: boolean | null
           preferred_scenario?: string | null
+          rank_role?: string
           updated_at?: string | null
         }
         Relationships: []
@@ -303,7 +352,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      admin_set_commander_rank: {
+        Args: { p_new_rank: string; p_target_email: string }
+        Returns: Json
+      }
+      is_admin_commander: { Args: { p_uid?: string }; Returns: boolean }
+      redeem_demo_access_code: { Args: { p_code_hash: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never

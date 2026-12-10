@@ -35,3 +35,23 @@ This document captures concrete architectural, algorithmic, and UX improvements 
   - `npm run build`: Clean code-split production build
   - `npm run test:e2e`: 3/3 Playwright Chrome E2E tests passed (`24.7s`) on `http://localhost:8000`
 - **Status**: `[x] Implemented & Verified`
+
+### 6. Strict End-to-End Authentication & Reverse-Proxy Readiness (`server/middleware/auth.ts`, `server/index.ts`, `src/App.tsx`)
+- **Gap**: Unauthenticated callers could reach simulation/AI/export endpoints directly, `express-rate-limit` logged `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` behind Render's proxy, and frontend `EventSource`/downloads did not carry bearer tokens.
+- **Improvement**: Added `app.set('trust proxy', 1)`, applied `attachCommanderUser` across every operational/AI/telemetry route (`/stream?token=...` supported for SSE), routed all frontend `apiFetch` & Blob downloads with JWT tokens, and guarded every page route behind `ProtectedRoute`.
+- **Status**: `[x] Implemented & Verified`
+
+### 7. Admin / Higher-Rank Admin Secret Auth Codes (`supabase/migrations/002_admin_demo_access_codes.sql`, `server/engine/demoAccessService.ts`)
+- **Gap**: Instant Demo Commander Access lacked authorization control, while unrestricted demo logins needed role-based governance.
+- **Improvement**: Added `rank_role` RBAC (`FIELD_OFFICER`, `SENIOR_COORDINATOR`, `ADMIN`, `SUPREME_COMMANDER`) protected by Postgres RLS + escalation trigger `trg_guard_profile_rank_role`, SHA-256 hashed `demo_access_codes` + atomic `redeem_demo_access_code` RPC, 2-hour HMAC-SHA256 `pw_demo.*` session tokens, Admin code generator/revoker console, and Supreme Commander rank assignment.
+- **Status**: `[x] Implemented & Verified`
+
+### 8. Per-User Isolated Simulations (`server/engine/simulationManager.ts`, `server/index.ts`)
+- **Gap**: A single global `SwarmSimulationEngine` shared state across all logged-in commanders concurrently.
+- **Improvement**: Added `SimulationManager` keyed by authenticated `sessionKey` (`user:<uid>` or `demo:<sessionId>`) with bounded capacity (`MAX_CONCURRENT_SESSIONS = 40`), 30-minute idle eviction, and active-window ticking so concurrent commanders never overwrite each other's theater or chaos events.
+- **Status**: `[x] Implemented & Verified`
+
+### 9. Professional Government Portal UI, Dark/Light Theme & Vendor-Agnostic UI (`src/context/ThemeContext.tsx`, `src/index.css`)
+- **Gap**: UI had dark-only styling, ambient landing pills, and exposed internal provider names to end users.
+- **Improvement**: Added `<GovBanner />` institutional coordination header, persistent Dark/Light `<ThemeToggle />` across all pages (including WCAG AA+ Light theme rules, adaptive `TacticalMap` SVG contrast, and synchronized Leaflet basemap tiles), synced `render.yaml`, and replaced visible third-party provider names in the frontend UI.
+- **Status**: `[x] Implemented & Verified`

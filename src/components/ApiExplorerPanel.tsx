@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { SimulationState } from '@shared/types';
+import { useAuth } from '../context/AuthContext';
 import {
   Activity,
   CloudSun,
@@ -38,8 +39,8 @@ interface ResiliencePayload {
 const ENDPOINTS = [
   { method: 'GET', path: '/api/v1/health', desc: 'System heartbeat & weather sync status' },
   { method: 'GET', path: '/api/v1/system/resilience', desc: 'Circuit breakers, memory & SSE telemetry' },
-  { method: 'GET', path: '/api/v1/weather/live', desc: 'Query live Open-Meteo API for theater coords' },
-  { method: 'POST', path: '/api/v1/weather/sync', desc: 'Sync Open-Meteo readings into SENTINEL-WX' },
+  { method: 'GET', path: '/api/v1/weather/live', desc: 'Query live meteorological feed for theater coords' },
+  { method: 'POST', path: '/api/v1/weather/sync', desc: 'Sync live atmospheric readings into SENTINEL-WX' },
   { method: 'GET', path: '/api/v1/orders', desc: 'List all triaged, active, and delivered orders' },
   { method: 'GET', path: '/api/v1/vehicles', desc: 'Live fleet GPS positions & cargo manifests' },
   { method: 'GET', path: '/api/v1/audit', desc: 'Structured swarm & operator audit trail' },
@@ -50,6 +51,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
   state,
   onSyncLiveWeather,
 }) => {
+  const { apiFetch } = useAuth();
   const [syncingWx, setSyncingWx] = useState(false);
   const [selectedEndpoint, setSelectedEndpoint] = useState(0);
   const [apiResponse, setApiResponse] = useState<string>('');
@@ -61,7 +63,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
 
   const loadResilience = async () => {
     try {
-      const r = await fetch('/api/v1/system/resilience');
+      const r = await apiFetch('/api/v1/system/resilience');
       if (r.ok) setResilience((await r.json()) as ResiliencePayload);
     } catch {
       // ignore
@@ -87,7 +89,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
     setRunningApi(true);
     const t0 = performance.now();
     try {
-      const res = await fetch(ep.path, { method: ep.method });
+      const res = await apiFetch(ep.path, { method: ep.method });
       const data = await res.json();
       setApiMeta({ status: res.status, ms: Math.round(performance.now() - t0) });
       setApiResponse(JSON.stringify(data, null, 2));
@@ -97,6 +99,18 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
     } finally {
       setRunningApi(false);
     }
+  };
+
+  const handleAuthenticatedDownload = async (apiPath: string, filename: string) => {
+    const res = await apiFetch(apiPath);
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleDownloadSitrep = () => {
@@ -155,10 +169,10 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001';
   const codeSnippet =
     snippetLang === 'CURL'
-      ? `curl -X ${ep.method} "${origin}${ep.path}" -H "Accept: application/json"`
+      ? `curl -X ${ep.method} "${origin}${ep.path}" -H "Accept: application/json" -H "Authorization: Bearer <TOKEN>"`
       : snippetLang === 'TS'
-        ? `const res = await fetch("${origin}${ep.path}", {\n  method: "${ep.method}",\n});\nconst data = await res.json();\nconsole.log(data);`
-        : `import requests\n\nres = requests.${ep.method.toLowerCase()}("${origin}${ep.path}", timeout=5)\nprint(res.json())`;
+        ? `const res = await fetch("${origin}${ep.path}", {\n  method: "${ep.method}",\n  headers: { Authorization: "Bearer <TOKEN>" },\n});\nconst data = await res.json();\nconsole.log(data);`
+        : `import requests\n\nres = requests.${ep.method.toLowerCase()}("${origin}${ep.path}", headers={"Authorization": "Bearer <TOKEN>"}, timeout=5)\nprint(res.json())`;
 
   const copySnippet = () => {
     void navigator.clipboard?.writeText(codeSnippet);
@@ -188,7 +202,15 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
           {(resilience?.breakers ?? []).map((b) => (
             <div key={b.name} className="p-2 rounded-lg bg-slate-950/90 border border-slate-800">
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono font-semibold text-slate-200 truncate">{b.name}</span>
+                <span className="font-mono font-semibold text-slate-200 truncate">
+                  {b.name === 'open-meteo-api'
+                    ? 'WEATHER TELEMETRY'
+                    : b.name === 'gemini-2.5-flash'
+                      ? 'CORE AI ENGINE'
+                      : b.name === 'osrm-routing'
+                        ? 'ROAD GEOMETRY'
+                        : b.name}
+                </span>
                 <span
                   className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
                     b.state === 'CLOSED'
@@ -218,13 +240,14 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
             <Download className="w-3 h-3" />
             SITREP .md
           </button>
-          <a
-            href="/api/v1/export/orders.csv"
-            className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/35 text-[10px] text-emerald-200 flex items-center gap-1"
+          <button
+            type="button"
+            onClick={() => void handleAuthenticatedDownload('/api/v1/export/orders.csv', 'pathweave-orders.csv')}
+            className="px-2 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/35 text-[10px] text-emerald-200 flex items-center gap-1 cursor-pointer"
           >
             <Download className="w-3 h-3" />
             Orders .csv
-          </a>
+          </button>
           <button
             onClick={handleDownloadSitrep}
             className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 flex items-center gap-1 cursor-pointer"
@@ -232,13 +255,14 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
             <Download className="w-3 h-3" />
             JSON
           </button>
-          <a
-            href="/api/v1/postman.json"
-            className="px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/35 text-[10px] text-amber-200 flex items-center gap-1"
+          <button
+            type="button"
+            onClick={() => void handleAuthenticatedDownload('/api/v1/postman.json', 'pathweave-postman-v2.1.json')}
+            className="px-2 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 border border-amber-500/35 text-[10px] text-amber-200 flex items-center gap-1 cursor-pointer"
           >
             <Activity className="w-3 h-3" />
             Postman v2.1
-          </a>
+          </button>
         </div>
       </div>
 
@@ -247,7 +271,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
             <CloudSun className="w-4 h-4 text-sky-400" />
-            Open-Meteo Atmospheric Feed
+            Live Atmospheric Feed
           </div>
           <span
             className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
@@ -289,21 +313,21 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
           className="w-full py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-500 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <RefreshCw className={`w-3 h-3 ${syncingWx ? 'animate-spin' : ''}`} />
-          {syncingWx ? 'Syncing Open-Meteo...' : 'Sync Live Open-Meteo into SENTINEL-WX'}
+          {syncingWx ? 'Syncing Weather Feed...' : 'Sync Live Telemetry into SENTINEL-WX'}
         </button>
 
         <div className="grid grid-cols-2 gap-2 text-[11px]">
           <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-2">
             <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
             <div>
-              <div className="font-semibold text-slate-200">Leaflet + CARTO/OSM</div>
+              <div className="font-semibold text-slate-200">Dual Geospatial Grid</div>
               <div className="text-[10px] text-slate-400">Live Tile Projection</div>
             </div>
           </div>
           <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
             <div>
-              <div className="font-semibold text-slate-200">Gemini 2.5 + Swarm</div>
+              <div className="font-semibold text-slate-200">Core AI + Swarm</div>
               <div className="text-[10px] text-slate-400">Hybrid SITREP Engine</div>
             </div>
           </div>

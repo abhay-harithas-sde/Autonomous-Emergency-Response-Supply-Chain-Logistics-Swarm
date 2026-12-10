@@ -349,3 +349,35 @@ export interface SimulationState {
   telemetry: TelemetryPoint[];
   metrics: SwarmMetrics;
 }
+
+export type CommanderRank =
+  | 'FIELD_OFFICER'
+  | 'SENIOR_COORDINATOR'
+  | 'ADMIN'
+  | 'SUPREME_COMMANDER';
+
+export type EffectiveAuthRank = CommanderRank | 'DEMO_COMMANDER';
+
+export const ADMIN_RANKS: readonly CommanderRank[] = ['ADMIN', 'SUPREME_COMMANDER'];
+
+export function isAdminRank(rank?: string | null): boolean {
+  return rank === 'ADMIN' || rank === 'SUPREME_COMMANDER';
+}
+
+export function isHigherRankAdmin(rank?: string | null): boolean {
+  return rank === 'SUPREME_COMMANDER';
+}
+
+export interface DemoAccessCodeSummary {
+  id: string;
+  codePrefix: string;
+  label: string;
+  createdByEmail: string;
+  createdByRank: 'ADMIN' | 'SUPREME_COMMANDER';
+  maxUses: number;
+  usesCount: number;
+  expiresAt: string;
+  revoked: boolean;
+  createdAt: string;
+  storage?: 'SUPABASE_DB' | 'SERVER_MEMORY';
+}

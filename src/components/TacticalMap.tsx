@@ -7,6 +7,7 @@ import {
   SupplyType,
   Vehicle,
 } from '@shared/types';
+import { useTheme } from '../context/ThemeContext';
 import {
   AlertTriangle,
   CloudLightning,
@@ -40,6 +41,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   onToggleEdge,
   onDemandSpikeHub,
 }) => {
+  const { theme } = useTheme();
+  const isLight = theme === 'light';
   const [dropFloodMode, setDropFloodMode] = useState(false);
   const [showAirCorridors, setShowAirCorridors] = useState(true);
   const [selection, setSelection] = useState<Selection>(null);
@@ -139,7 +142,11 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       </div>
 
       {/* Interactive SVG Map */}
-      <div className="relative flex-1 min-h-[340px] bg-[#040914] overflow-hidden">
+      <div
+        className={`relative flex-1 min-h-[340px] overflow-hidden ${
+          isLight ? 'bg-[#eaf0f6]' : 'bg-[#040914]'
+        }`}
+      >
         <svg
           viewBox="0 0 1000 640"
           onClick={handleSvgClick}
@@ -153,7 +160,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
               <path
                 d="M 40 0 L 0 0 0 40"
                 fill="none"
-                stroke="#0f172a"
+                stroke={isLight ? '#cbd5e1' : '#0f172a'}
                 strokeWidth="1"
               />
             </pattern>
@@ -188,14 +195,14 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
           <path
             d="M 40 580 Q 250 490 480 530 T 940 480"
             fill="none"
-            stroke="#0f2942"
+            stroke={isLight ? '#cbd5e1' : '#0f2942'}
             strokeWidth="1.5"
             strokeDasharray="6 6"
           />
           <path
             d="M 60 190 Q 320 140 560 220 T 960 150"
             fill="none"
-            stroke="#0f2942"
+            stroke={isLight ? '#cbd5e1' : '#0f2942'}
             strokeWidth="1.5"
             strokeDasharray="6 6"
           />
@@ -266,12 +273,12 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
             const mx = (n1.x + n2.x) / 2;
             const my = (n1.y + n2.y) / 2;
 
-            let stroke = '#334155';
+            let stroke = isLight ? '#94a3b8' : '#334155';
             let strokeWidth = 3;
             let dash: string | undefined = undefined;
 
             if (edge.roadType === 'AIR_CORRIDOR') {
-              stroke = isActiveRoute ? '#38bdf8' : '#0ea5e9';
+              stroke = isActiveRoute ? '#0284c7' : '#0ea5e9';
               strokeWidth = isActiveRoute ? 2.5 : 1.3;
               dash = '5 5';
             } else if (edge.status === 'BLOCKED') {
@@ -279,10 +286,10 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
               strokeWidth = 3.2;
               dash = '6 4';
             } else if (edge.status === 'CAUTION') {
-              stroke = '#f59e0b';
+              stroke = '#d97706';
               strokeWidth = 3.2;
             } else if (edge.roadType === 'HIGHWAY') {
-              stroke = '#475569';
+              stroke = isLight ? '#64748b' : '#475569';
               strokeWidth = 4;
             }
 
@@ -438,7 +445,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
                   <text
                     y="-18"
                     textAnchor="middle"
-                    fill="#e2e8f0"
+                    fill={isLight ? '#0f172a' : '#e2e8f0'}
                     fontSize="10"
                     fontWeight="600"
                   >
@@ -447,8 +454,17 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
                   <text
                     y="24"
                     textAnchor="middle"
-                    fill={depot.online ? '#5eead4' : '#fca5a5'}
+                    fill={
+                      depot.online
+                        ? isLight
+                          ? '#047857'
+                          : '#5eead4'
+                        : isLight
+                          ? '#be123c'
+                          : '#fca5a5'
+                    }
                     fontSize="9"
+                    fontWeight="600"
                   >
                     {depot.online ? `${totalStock} units` : 'OFFLINE'}
                   </text>
@@ -503,7 +519,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
                   <text
                     y="-18"
                     textAnchor="middle"
-                    fill="#f1f5f9"
+                    fill={isLight ? '#0f172a' : '#f1f5f9'}
                     fontSize="10"
                     fontWeight="600"
                   >
@@ -512,8 +528,17 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
                   <text
                     y="24"
                     textAnchor="middle"
-                    fill={hubRemainingNeed === 0 ? '#34d399' : '#cbd5e1'}
+                    fill={
+                      hubRemainingNeed === 0
+                        ? isLight
+                          ? '#047857'
+                          : '#34d399'
+                        : isLight
+                          ? '#334155'
+                          : '#cbd5e1'
+                    }
                     fontSize="9"
+                    fontWeight="600"
                   >
                     {node.status === 'ISOLATED'
                       ? 'ISOLATED • '

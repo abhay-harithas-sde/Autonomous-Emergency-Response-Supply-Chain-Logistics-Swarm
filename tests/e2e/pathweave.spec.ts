@@ -1,36 +1,109 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+const E2E_EMAIL = process.env.E2E_EMAIL;
+const E2E_PASSWORD = process.env.E2E_PASSWORD;
+const E2E_DEMO_CODE = process.env.E2E_DEMO_CODE;
+
+const HAS_E2E_CREDENTIALS = Boolean((E2E_EMAIL && E2E_PASSWORD) || E2E_DEMO_CODE);
+
+async function signInForE2E(page: Page) {
+  await page.goto('/login');
+  if (E2E_DEMO_CODE) {
+    await page.getByRole('button', { name: /Instant Demo Commander Access/i }).click();
+    await page.getByPlaceholder('Capt. Field Evaluator').fill('Capt. E2E Evaluator');
+    await page.getByPlaceholder('PW-XXXX-XXXX-XXXX').fill(E2E_DEMO_CODE);
+    await page.getByRole('button', { name: /Verify Code & Launch Demo/i }).click();
+    await expect(page).toHaveURL(/\/onboarding$/);
+    return;
+  }
+  await page.getByPlaceholder('commander@agency.org').fill(E2E_EMAIL!);
+  await page.getByPlaceholder('••••••••').fill(E2E_PASSWORD!);
+  await page.getByRole('button', { name: /Sign In to Command Center/i }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto('/onboarding');
+  await expect(page).toHaveURL(/\/onboarding$/);
+}
 
 test.describe('PathWeave Full User Journey (Browser E2E)', () => {
-  test('1. Landing page renders & protected routes redirect unauthenticated users', async ({
+  test('1. Landing page omits removed badge, removes demo bypass, and enforces login on all features', async ({
     page,
+    request,
   }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: /Weave Safe Relief Paths/i })).toBeVisible();
+    await expect(
+      page.getByText(/OFFICIAL EMERGENCY LOGISTICS & DISASTER COORDINATION PORTAL/i)
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Coordinated Relief Routing/i })).toBeVisible();
     await expect(page.getByText('5-Agent Collaborative Swarm')).toBeVisible();
     await expect(page.getByText('4 Real-World Disaster Theaters')).toBeVisible();
 
-    // Unauthenticated access to /dashboard redirects to /login
-    await page.goto('/dashboard');
+    // Verify Dark / Light Government Theme Toggle
+    const toggleBtn = page.getByRole('button', { name: /Switch to (Light|Dark) Theme/i });
+    await expect(toggleBtn).toBeVisible();
+    const initialTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    await toggleBtn.click();
+    const toggledTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    expect(toggledTheme).not.toBe(initialTheme);
+    await page.getByRole('button', { name: /Switch to (Light|Dark) Theme/i }).click();
+
+    // Removed vendor/tech names must NOT be visible on public UI
+    await expect(
+      page.getByText(/Multi-Agent AI • Hazard-Aware A\* • Supabase RLS • Gemini 2\.5 Flash/i)
+    ).toHaveCount(0);
+    await expect(page.getByText(/Supabase|Gemini|Open-Meteo|OSRM|CARTO|Leaflet/i)).toHaveCount(0);
+
+    // Clicking Launch / Open unauthenticated must route to /login
+    await page.getByRole('button', { name: /Sign In to Command Center/i }).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { name: /Commander Sign In/i })).toBeVisible();
+    await expect(page.getByText(/Supabase|Gemini/i)).toHaveCount(0);
+
+    // Instant Demo Commander Access requires a valid Admin Secret Auth Code
+    await page.getByRole('button', { name: /Instant Demo Commander Access/i }).click();
+    await expect(page.getByPlaceholder('PW-XXXX-XXXX-XXXX')).toBeVisible();
+    await page.getByPlaceholder('PW-XXXX-XXXX-XXXX').fill('PW-FAKE-9999-XXXX');
+    await page.getByRole('button', { name: /Verify Code & Launch Demo/i }).click();
+    await expect(page.getByText(/Invalid secret auth code/i)).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.goto('/register');
+    await expect(page.getByRole('heading', { name: /Register Commander Account/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Instant Demo Commander Access/i })).toBeVisible();
+
+    // Every protected route must redirect unauthenticated users to /login
+    for (const protectedPath of ['/dashboard', '/onboarding', '/profile', '/drills', '/history']) {
+      await page.goto(protectedPath);
+      await expect(page).toHaveURL(/\/login$/);
+    }
+
+    // Backend protected features MUST reject unauthenticated calls with 401
+    for (const apiPath of [
+      '/api/v1/state',
+      '/api/v1/orders',
+      '/api/v1/missions',
+      '/api/v1/drills',
+      '/api/v1/admin/demo-codes',
+    ]) {
+      const res = await request.get(apiPath);
+      expect(res.status()).toBe(401);
+    }
+    const healthRes = await request.get('/api/v1/health');
+    expect(healthRes.status()).toBe(200);
+
     expect(pageErrors).toEqual([]);
   });
 
-  test('2. Demo onboarding, dual maps, carousels, chaos injection, Intel Lab, SITREP & API Portal', async ({
+  test('2. Authenticated onboarding, dual maps, carousels, chaos injection, Intel Lab, SITREP & API Portal', async ({
     page,
   }) => {
+    test.skip(!HAS_E2E_CREDENTIALS, 'Set E2E_DEMO_CODE or E2E_EMAIL/E2E_PASSWORD to run full authenticated E2E');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // Register / Demo Access -> Onboarding -> Dashboard
-    await page.goto('/register');
-    await page.getByPlaceholder('Capt. Abhay Harithas').fill('Capt. E2E Commander');
-    await page.getByRole('button', { name: /Instant Demo Commander Access/i }).click();
-
-    await expect(page).toHaveURL(/\/onboarding$/);
+    await signInForE2E(page);
     await expect(page.getByRole('heading', { name: /Commander Onboarding/i })).toBeVisible();
     await page.getByRole('button', { name: /Complete Setup & Enter Command Center/i }).click();
 
@@ -80,7 +153,7 @@ test.describe('PathWeave Full User Journey (Browser E2E)', () => {
     await page.getByRole('button', { name: /Compare Safe Detour vs Direct & UAV/i }).click();
     await expect(page.getByText('Safe A*')).toBeVisible();
     await expect(page.getByText('UAV Air')).toBeVisible();
-    await expect(page.getByText(/OSRM Geo Corridor:/i)).toBeVisible();
+    await expect(page.getByText(/Road Geo Corridor:/i)).toBeVisible();
 
     // Timeline Replay Scrubber & Keyboard Shortcuts Modal
     await page.getByRole('button', { name: /Replay/i }).click();
@@ -116,13 +189,11 @@ test.describe('PathWeave Full User Journey (Browser E2E)', () => {
   test('3. AI Crisis Drills, Recovery Schedule, Saved History, Notes & Profile', async ({
     page,
   }) => {
+    test.skip(!HAS_E2E_CREDENTIALS, 'Set E2E_DEMO_CODE or E2E_EMAIL/E2E_PASSWORD to run full authenticated E2E');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    // Sign in as Demo Commander
-    await page.goto('/login');
-    await page.getByRole('button', { name: /Instant Demo Commander Access/i }).click();
-    await page.waitForURL(/\/onboarding$/);
+    await signInForE2E(page);
 
     // Navigate to AI Drills & Plans
     await page.getByRole('link', { name: /AI Drills & Plans/i }).click();

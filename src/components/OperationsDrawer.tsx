@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import {
   AgentId,
   PriorityLevel,
@@ -51,6 +52,7 @@ export const OperationsDrawer: React.FC<OperationsDrawerProps> = ({
   onInjectChaos,
   onToggleDepot,
 }) => {
+  const { apiFetch } = useAuth();
   const [hubId, setHubId] = useState(state.hubs[0]?.id ?? 'HUB-1');
   const [supply, setSupply] = useState<SupplyType>('COLD_CHAIN_MEDS');
   const [quantity, setQuantity] = useState(30);
@@ -65,7 +67,7 @@ export const OperationsDrawer: React.FC<OperationsDrawerProps> = ({
   const handleGenerateBriefing = async () => {
     setLoadingBriefing(true);
     try {
-      const res = await fetch('/api/v1/briefing', {
+      const res = await apiFetch('/api/v1/briefing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -471,14 +473,14 @@ export const OperationsDrawer: React.FC<OperationsDrawerProps> = ({
             className="text-[10px] text-slate-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
           >
             <KeyRound className="w-3 h-3" />
-            {geminiKey ? 'Gemini Key Set' : 'Optional Gemini Key'}
+            {geminiKey ? 'Custom AI Key Set' : 'Optional AI Key'}
           </button>
         </div>
 
         {showKeyInput && (
           <input
             type="password"
-            placeholder="Optional Gemini API key (session only)"
+            placeholder="Optional AI API key (session only)"
             value={geminiKey}
             onChange={(e) => setGeminiKey(e.target.value)}
             className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200"
@@ -507,7 +509,7 @@ export const OperationsDrawer: React.FC<OperationsDrawerProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-cyan-200">{briefing.headline}</span>
               <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
-                {briefing.mode} • {briefing.generatedAt}
+                {briefing.mode === 'GEMINI_AI' ? 'CORE AI' : 'SWARM ENGINE'} • {briefing.generatedAt}
               </span>
             </div>
             <p className="text-slate-300 text-[11px] leading-relaxed">{briefing.summary}</p>

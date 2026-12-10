@@ -24,7 +24,7 @@ export function getSupabaseAdmin(): SupabaseClient | null {
 }
 
 export function getSupabaseForUser(accessToken?: string): SupabaseClient | null {
-  if (!isSupabaseConfigured()) return null;
+  if (!isSupabaseConfigured() || !accessToken) return null;
   const url = process.env.SUPABASE_URL!.trim();
 
   // Prefer service role when explicitly configured on backend, otherwise scope client to user's JWT so RLS works natively
@@ -34,7 +34,7 @@ export function getSupabaseForUser(accessToken?: string): SupabaseClient | null 
   }
 
   const anonKey = process.env.SUPABASE_ANON_KEY?.trim();
-  if (!anonKey || !accessToken) return null;
+  if (!anonKey) return null;
 
   return createClient(url, anonKey, {
     auth: { autoRefreshToken: false, persistSession: false },

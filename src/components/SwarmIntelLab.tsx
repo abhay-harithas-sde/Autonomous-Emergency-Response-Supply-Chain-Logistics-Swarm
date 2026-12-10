@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 import {
   AgentId,
   PriorityLevel,
@@ -59,6 +60,7 @@ interface OsrmGeometryInfo {
 }
 
 export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDispatch }) => {
+  const { apiFetch } = useAuth();
   const [fromNode, setFromNode] = useState(state.depots[0]?.nodeId ?? 'N-D1');
   const [toNode, setToNode] = useState(state.hubs[0]?.nodeId ?? 'N-H1');
   const [vehicleId, setVehicleId] = useState(state.vehicles[0]?.id ?? 'VEH-1');
@@ -86,12 +88,12 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
     setLoadingRoute(true);
     try {
       const [res, geomRes] = await Promise.all([
-        fetch(
+        apiFetch(
           `/api/v1/routes/analyze?from=${encodeURIComponent(fromNode)}&to=${encodeURIComponent(
             toNode
           )}&vehicleId=${encodeURIComponent(vehicleId)}`
         ),
-        fetch(
+        apiFetch(
           `/api/v1/routes/geometry?from=${encodeURIComponent(fromNode)}&to=${encodeURIComponent(
             toNode
           )}`
@@ -373,7 +375,7 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
         {osrmInfo && (
           <div className="p-2 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-between text-[10px]">
             <span className="text-slate-300 font-mono">
-              OSRM Geo Corridor: {osrmInfo.distanceKm}km • {osrmInfo.durationMin}m (
+              Road Geo Corridor: {osrmInfo.distanceKm}km • {osrmInfo.durationMin}m (
               {osrmInfo.coordinates.length} GPS vertices)
             </span>
             <span
@@ -383,7 +385,7 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
                   : 'bg-slate-800 text-slate-400'
               }`}
             >
-              {osrmInfo.source === 'OSRM_API' ? 'OSRM LIVE' : 'GEO FALLBACK'}
+              {osrmInfo.source === 'OSRM_API' ? 'LIVE ROAD NET' : 'GEO FALLBACK'}
             </span>
           </div>
         )}
@@ -395,7 +397,7 @@ export const SwarmIntelLab: React.FC<SwarmIntelLabProps> = ({ state, onQuickDisp
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-sky-300 uppercase tracking-wider flex items-center gap-1.5">
               <CloudRain className="w-3.5 h-3.5" />
-              Storm Trajectory Forecast ({state.liveWeather.source === 'OPEN_METEO_API' ? 'Open-Meteo' : 'Model'})
+              Storm Trajectory Forecast ({state.liveWeather.source === 'OPEN_METEO_API' ? 'Live Feed' : 'Model'})
             </span>
           </div>
           <div className="grid grid-cols-8 gap-1 items-end h-20 pt-2">

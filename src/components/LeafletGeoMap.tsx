@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { SimulationState, SUPPLY_META } from '@shared/types';
 import { xyToLatLng } from '@shared/scenarios';
 import { Crosshair, Globe2, Layers } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
 
 interface LeafletGeoMapProps {
   state: SimulationState;
@@ -25,8 +26,13 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
   const dropFloodRef = useRef(false);
   const anchorRef = useRef(state.geoAnchor);
 
+  const { theme } = useTheme();
   const [dropFloodMode, setDropFloodMode] = useState(false);
-  const [tileStyle, setTileStyle] = useState<'DARK' | 'OSM'>('DARK');
+  const [tileStyle, setTileStyle] = useState<'DARK' | 'OSM'>(theme === 'light' ? 'OSM' : 'DARK');
+
+  useEffect(() => {
+    setTileStyle(theme === 'light' ? 'OSM' : 'DARK');
+  }, [theme]);
 
   dropFloodRef.current = dropFloodMode;
   anchorRef.current = state.geoAnchor;
@@ -285,7 +291,7 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
             className="px-2.5 py-1 rounded-md border bg-slate-800/80 border-slate-700 text-slate-300 hover:text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
           >
             <Layers className="w-3 h-3" />
-            {tileStyle === 'DARK' ? 'CARTO Dark' : 'OSM Street'}
+            {tileStyle === 'DARK' ? 'Tactical Dark' : 'Civic Street'}
           </button>
           <button
             onClick={() => setDropFloodMode((m) => !m)}

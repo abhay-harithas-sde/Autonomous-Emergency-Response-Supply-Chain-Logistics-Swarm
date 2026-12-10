@@ -55,7 +55,7 @@ export const SwarmBottomCarousels: React.FC<SwarmBottomCarouselsProps> = ({
     {
       id: 'SENTINEL-WX',
       role: 'Weather & Hazard Sentinel',
-      specialty: 'Tracks cyclone/flood polygons + Open-Meteo sync',
+      specialty: 'Tracks cyclone/flood polygons + live weather sync',
       color: 'border-sky-500/40 text-sky-300',
     },
     {
@@ -358,7 +358,7 @@ export const TheaterCarouselModal: React.FC<TheaterCarouselModalProps> = ({
               Disaster Theater & Mission Briefing Carousel
             </h2>
             <p className="text-xs text-slate-400">
-              Select a live emergency theater calibrated with real-world coordinates and Open-Meteo telemetry.
+              Select a live emergency theater calibrated with real-world coordinates and live meteorological telemetry.
             </p>
           </div>
           <button

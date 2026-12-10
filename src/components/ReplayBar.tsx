@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ReplayFrame } from '@shared/types';
+import { useAuth } from '../context/AuthContext';
 import { History, Pause, Play, X } from 'lucide-react';
 
 interface ReplayBarProps {
@@ -8,12 +9,13 @@ interface ReplayBarProps {
 }
 
 export const ReplayBar: React.FC<ReplayBarProps> = ({ onSelectFrame, onClose }) => {
+  const { apiFetch } = useAuth();
   const [frames, setFrames] = useState<ReplayFrame[]>([]);
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/replay')
+    apiFetch('/api/v1/replay')
       .then((r) => (r.ok ? r.json() : { frames: [] }))
       .then((data: { frames?: ReplayFrame[] }) => {
         const list = data.frames ?? [];
@@ -26,7 +28,7 @@ export const ReplayBar: React.FC<ReplayBarProps> = ({ onSelectFrame, onClose }) 
       })
       .catch(() => undefined);
     return () => onSelectFrame(null);
-  }, [onSelectFrame]);
+  }, [apiFetch, onSelectFrame]);
 
   useEffect(() => {
     if (!playing || frames.length <= 1) return;

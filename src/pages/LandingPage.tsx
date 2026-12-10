@@ -2,38 +2,38 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
+import { GovBanner } from '../components/GovBanner';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { SCENARIO_CATALOG } from '@shared/scenarios';
 import {
-  Activity,
   ArrowRight,
   Bot,
   BrainCircuit,
+  Building2,
   CloudSun,
+  FileCheck2,
   Globe2,
+  Lock,
   Navigation,
   PackageCheck,
   Shield,
   ShieldCheck,
   Truck,
-  Zap,
 } from 'lucide-react';
 
 export const LandingPage: React.FC = () => {
-  const { user, loginDemoCommander } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
-  const handleInstantLaunch = () => {
-    if (!user) {
-      loginDemoCommander('Field Commander');
-    }
-    navigate('/dashboard');
+  const handleCommandCenterLaunch = () => {
+    navigate(user ? '/dashboard' : '/login');
   };
 
   const agents = [
     {
       id: 'SENTINEL-WX',
       title: 'Weather & Hazard Sentinel',
-      desc: 'Tracks moving cyclone, flood & landslide polygons synced with live Open-Meteo telemetry.',
+      desc: 'Tracks moving cyclone, flood & landslide polygons synced with live meteorological telemetry.',
       icon: <CloudSun className="w-5 h-5 text-sky-400" />,
     },
     {
@@ -56,118 +56,133 @@ export const LandingPage: React.FC = () => {
     },
     {
       id: 'ORCHESTRATOR-CMD',
-      title: 'Gemini Swarm Commander',
+      title: 'AI Swarm Commander',
       desc: 'Triages field hospitals, enforces Human-in-the-Loop approvals, and evaluates crisis drills.',
       icon: <BrainCircuit className="w-5 h-5 text-cyan-400" />,
     },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-hidden">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-md border-b border-slate-800/80 px-5 lg:px-10 py-3.5 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-teal-500 flex items-center justify-center shadow-lg shadow-cyan-500/25">
-            <Shield className="w-5 h-5 text-slate-950 stroke-[2.5]" />
+    <div className="min-h-screen bg-slate-950 text-slate-100 overflow-x-hidden flex flex-col">
+      <GovBanner />
+
+      {/* Top Institutional Navbar */}
+      <header className="sticky top-0 z-40 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-5 lg:px-10 py-3.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-600 to-teal-600 flex items-center justify-center shadow-sm">
+            <Shield className="w-5 h-5 text-white gov-solid-text stroke-[2.2]" />
           </div>
           <div>
             <div className="text-base font-extrabold tracking-wider text-white">PATHWEAVE</div>
-            <div className="text-[10px] text-cyan-300 font-mono">
-              AUTONOMOUS EMERGENCY LOGISTICS SWARM
+            <div className="text-[10px] text-cyan-300 font-mono tracking-wider">
+              NATIONAL EMERGENCY RESPONSE &amp; LOGISTICS SWARM
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <Link
-            to="/drills"
-            className="hidden sm:inline-flex px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900"
-          >
-            AI Drills
-          </Link>
-          <Link
-            to="/login"
-            className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200"
-          >
-            Sign In
-          </Link>
-          <Link
-            to="/register"
-            className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20"
-          >
-            Register
-          </Link>
+          <ThemeToggle />
+          {user ? (
+            <>
+              <Link
+                to="/drills"
+                className="hidden sm:inline-flex px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900"
+              >
+                AI Drills
+              </Link>
+              <Link
+                to="/dashboard"
+                className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20"
+              >
+                Open Command Center
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/register"
+                className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20"
+              >
+                Register
+              </Link>
+            </>
+          )}
         </div>
       </header>
 
       {/* Hero Section */}
-      <section className="relative max-w-7xl mx-auto px-5 lg:px-10 pt-14 pb-16">
-        <div className="absolute -top-24 left-1/4 w-96 h-96 bg-cyan-500/15 blur-3xl rounded-full pointer-events-none" />
-        <div className="absolute top-20 right-1/6 w-80 h-80 bg-teal-500/10 blur-3xl rounded-full pointer-events-none" />
-
+      <section className="relative max-w-7xl mx-auto w-full px-5 lg:px-10 pt-12 pb-14 border-b border-slate-800/80">
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
+          initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="max-w-3xl space-y-6 relative"
+          transition={{ duration: 0.45 }}
+          className="max-w-3xl space-y-5 relative"
         >
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-semibold">
-            <Zap className="w-3.5 h-3.5" />
-            Multi-Agent AI • Hazard-Aware A* • Supabase RLS • Gemini 2.5 Flash
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-mono uppercase tracking-wider">
+            <Building2 className="w-3.5 h-3.5 text-cyan-400" />
+            National Emergency Logistics Command Directorate
           </div>
 
-          <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.1]">
-            Weave Safe Relief Paths{' '}
-            <span className="bg-gradient-to-r from-cyan-400 via-teal-300 to-sky-400 bg-clip-text text-transparent">
-              Through Live Disasters
+          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
+            Coordinated Relief Routing{' '}
+            <span className="gov-hero-gradient bg-clip-text text-transparent">
+              Through Active Disasters
             </span>
           </h1>
 
           <p className="text-base sm:text-lg text-slate-300 leading-relaxed">
-            When cyclones, earthquakes, and floods sever infrastructure, PathWeave deploys 5
-            collaborating AI agents to monitor live Open-Meteo weather, allocate regional cold-chain
-            depots, compute A* hazard detours, and autonomously coordinate trucks, amphibious craft,
-            and cargo UAVs in real time.
+            When cyclones, seismic events, and infrastructure failures sever primary corridors,
+            PathWeave deploys 5 specialized coordination agents to monitor live meteorological feeds,
+            balance regional cold-chain depots, compute hazard-aware detours, and oversee field fleet
+            dispatch with full commander oversight.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button
-              onClick={handleInstantLaunch}
-              className="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-slate-950 font-bold text-sm flex items-center gap-2 shadow-xl shadow-cyan-500/25 cursor-pointer transition"
+              onClick={handleCommandCenterLaunch}
+              className="px-5 py-3 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white gov-solid-text font-bold text-sm flex items-center gap-2 shadow-sm cursor-pointer transition"
             >
-              Launch Live Command Center
+              {user ? 'Open Live Command Center' : 'Sign In to Command Center'}
               <ArrowRight className="w-4 h-4" />
             </button>
-            <Link
-              to="/register"
-              className="px-5 py-3 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-100 font-semibold text-sm flex items-center gap-2 transition"
-            >
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              Create Commander Account
-            </Link>
+            {!user && (
+              <Link
+                to="/register"
+                className="px-5 py-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 font-semibold text-sm flex items-center gap-2 transition"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                Register Agency Account
+              </Link>
+            )}
           </div>
         </motion.div>
 
         {/* Live KPI Strip Preview */}
         <motion.div
-          initial={{ opacity: 0, y: 24 }}
+          initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, delay: 0.15 }}
-          className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-3"
+          transition={{ duration: 0.5, delay: 0.12 }}
+          className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-3"
         >
           {[
-            { label: 'Specialized AI Agents', value: '5 Autonomous', icon: <Bot className="w-4 h-4 text-cyan-400" /> },
-            { label: 'Disaster Theaters', value: '4 Live Regions', icon: <Globe2 className="w-4 h-4 text-emerald-400" /> },
-            { label: 'Routing & Weather', value: 'A* + Open-Meteo', icon: <Navigation className="w-4 h-4 text-violet-400" /> },
-            { label: 'Security & Persistence', value: 'Supabase RLS + Zod', icon: <Activity className="w-4 h-4 text-amber-400" /> },
+            { label: 'Coordination Architecture', value: '5 Autonomous Agents', icon: <Bot className="w-4 h-4 text-cyan-400" /> },
+            { label: 'Designated Operations', value: '4 Disaster Theaters', icon: <Globe2 className="w-4 h-4 text-emerald-400" /> },
+            { label: 'Telemetry & Routing', value: 'Hazard A* + Live Wx', icon: <Navigation className="w-4 h-4 text-violet-400" /> },
+            { label: 'Access Governance', value: 'Role-Gated Auth + Audit', icon: <Lock className="w-4 h-4 text-amber-400" /> },
           ].map((stat) => (
             <div
               key={stat.label}
-              className="p-4 rounded-2xl bg-slate-900/70 backdrop-blur-md border border-slate-800/90 flex items-center gap-3"
+              className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 border-t-2 border-t-cyan-600 flex items-center gap-3"
             >
-              <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800">{stat.icon}</div>
+              <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">{stat.icon}</div>
               <div>
-                <div className="text-[11px] text-slate-400">{stat.label}</div>
+                <div className="text-[11px] font-medium text-slate-400 uppercase tracking-wide">{stat.label}</div>
                 <div className="text-sm font-bold text-white">{stat.value}</div>
               </div>
             </div>
@@ -208,11 +223,11 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* 4 Disaster Theaters */}
-      <section className="max-w-7xl mx-auto px-5 lg:px-10 py-10 pb-20 space-y-6">
+      <section className="max-w-7xl mx-auto w-full px-5 lg:px-10 py-10 pb-16 space-y-6 flex-1">
         <div>
           <h2 className="text-2xl font-bold text-white">4 Real-World Disaster Theaters</h2>
           <p className="text-sm text-slate-400">
-            Dual-projected across a Tactical A* Schematic Grid and Live Leaflet CARTO/OSM Maps.
+            Dual-projected across a Tactical A* Schematic Grid and Live Geospatial Maps.
           </p>
         </div>
 
@@ -220,7 +235,7 @@ export const LandingPage: React.FC = () => {
           {SCENARIO_CATALOG.map((sc) => (
             <div
               key={sc.id}
-              className="p-4 rounded-2xl bg-slate-900/75 border border-slate-800 flex flex-col justify-between gap-3"
+              className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-col justify-between gap-3"
             >
               <div className="space-y-2">
                 <span className="inline-block px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300 text-[10px] font-bold">
@@ -231,15 +246,29 @@ export const LandingPage: React.FC = () => {
                 <p className="text-xs text-slate-400 leading-relaxed">{sc.description}</p>
               </div>
               <button
-                onClick={handleInstantLaunch}
-                className="w-full py-2 rounded-lg bg-slate-800 hover:bg-cyan-600 text-xs font-semibold text-slate-100 cursor-pointer transition"
+                onClick={handleCommandCenterLaunch}
+                className="w-full py-2 rounded-lg bg-slate-800 hover:bg-cyan-600 hover:text-white text-xs font-semibold text-slate-100 cursor-pointer transition"
               >
-                Open in Command Center
+                {user ? 'Open in Command Center' : 'Sign In to Deploy'}
               </button>
             </div>
           ))}
         </div>
       </section>
+
+      {/* Official Government Footer */}
+      <footer className="border-t border-slate-800 bg-slate-900/70 px-5 lg:px-10 py-5 text-xs text-slate-400">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 font-medium text-slate-300">
+            <FileCheck2 className="w-4 h-4 text-cyan-400" />
+            PathWeave National Emergency Response &amp; Supply Chain Logistics Portal
+          </div>
+          <div className="font-mono text-[11px] flex items-center gap-4">
+            <span>ACCESS: AUTHENTICATED COMMANDERS &amp; ADMIN CODES</span>
+            <span>STATUS: OPERATIONAL</span>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 };

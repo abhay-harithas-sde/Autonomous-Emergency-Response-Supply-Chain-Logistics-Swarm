@@ -11,6 +11,8 @@ import {
 } from '@shared/types';
 import { SCENARIO_CATALOG } from '@shared/scenarios';
 import { TacticalMap } from './components/TacticalMap';
+import { GovBanner } from './components/GovBanner';
+import { ThemeToggle } from './components/ThemeToggle';
 import { LeafletGeoMap } from './components/LeafletGeoMap';
 import { SwarmCommsPanel } from './components/SwarmCommsPanel';
 import { OperationsDrawer } from './components/OperationsDrawer';
@@ -59,7 +61,7 @@ type RightTab = 'COMMS' | 'INTEL' | 'ORDERS' | 'SUPPLIERS' | 'CHAOS' | 'SITREP' 
 type MapViewMode = 'TACTICAL' | 'GEO_LEAFLET';
 
 export function App() {
-  const { apiFetch } = useAuth();
+  const { apiFetch, accessToken } = useAuth();
   const [state, setState] = useState<SimulationState | null>(null);
   const [connected, setConnected] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>('COMMS');
@@ -85,11 +87,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!accessToken) return;
     let es: EventSource | null = null;
     let pollTimer: number | null = null;
 
     const connectSSE = () => {
-      es = new EventSource('/api/v1/stream');
+      es = new EventSource(`/api/v1/stream?token=${encodeURIComponent(accessToken)}`);
       es.onopen = () => setConnected(true);
       es.onmessage = (ev) => {
         try {
@@ -115,7 +118,7 @@ export function App() {
         if (!pollTimer) {
           pollTimer = window.setInterval(async () => {
             try {
-              const r = await fetch('/api/v1/state');
+              const r = await apiFetch('/api/v1/state');
               if (r.ok) {
                 setState((await r.json()) as SimulationState);
                 setConnected(true);
@@ -128,7 +131,7 @@ export function App() {
       };
     };
 
-    fetch('/api/v1/state')
+    apiFetch('/api/v1/state')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data) setState(data as SimulationState);
@@ -141,11 +144,11 @@ export function App() {
       es?.close();
       if (pollTimer) window.clearInterval(pollTimer);
     };
-  }, []);
+  }, [apiFetch, accessToken]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, toastMsg?: { kind: ToastItem['kind']; title: string }) => {
-      const res = await fetch(url, {
+      const res = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -156,7 +159,7 @@ export function App() {
         if (toastMsg) pushToast(toastMsg.kind, toastMsg.title);
       }
     },
-    [pushToast]
+    [apiFetch, pushToast]
   );
 
   const syncLiveWeather = useCallback(async () => {
@@ -236,6 +239,7 @@ export function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
+      <GovBanner />
       {/* Top Command Header */}
       <header className="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 lg:px-4 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -459,6 +463,7 @@ export function App() {
           >
             <User className="w-3.5 h-3.5" />
           </Link>
+          <ThemeToggle compact />
         </div>
       </header>
 
@@ -531,13 +536,13 @@ export function App() {
 
         <button
           onClick={syncLiveWeather}
-          title="Click to sync live Open-Meteo weather telemetry"
+          title="Click to sync live meteorological telemetry"
           className="flex items-center gap-2 bg-slate-950/60 hover:bg-slate-900 border border-sky-500/30 rounded-lg px-2.5 py-1.5 text-left cursor-pointer transition"
         >
           <CloudSun className="w-4 h-4 text-sky-300 shrink-0" />
           <div className="min-w-0">
             <div className="text-[10px] text-sky-300 flex items-center gap-1">
-              {liveWeather.source === 'OPEN_METEO_API' ? 'Open-Meteo Live' : 'Wx Model'}
+              {liveWeather.source === 'OPEN_METEO_API' ? 'Live Wx Feed' : 'Wx Model'}
             </div>
             <div className="font-bold text-slate-100 truncate">
               {liveWeather.temperatureC}°C • {liveWeather.windSpeedKmh}km/h

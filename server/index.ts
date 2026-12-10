@@ -6,8 +6,15 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { SCENARIO_CATALOG } from '../shared/scenarios';
-import { AutonomyMode, ScenarioId } from '../shared/types';
+import {
+  AutonomyMode,
+  isAdminRank,
+  isHigherRankAdmin,
+  ScenarioId,
+} from '../shared/types';
 import { SwarmSimulationEngine } from './engine/swarmEngine';
+import { SimulationManager } from './engine/simulationManager';
+import { demoAccessService } from './engine/demoAccessService';
 import { generateBriefing } from './engine/aiBriefing';
 import {
   evaluateCrisisDrillAnswer,
@@ -19,13 +26,16 @@ import { fetchOsrmRoadGeometry } from './engine/osrmIntegration';
 import { geminiBreaker, openMeteoBreaker, osrmBreaker } from './engine/resilience';
 import { persistenceStore } from './engine/persistenceStore';
 import { isSupabaseConfigured } from './utils/supabaseAdmin';
-import { attachCommanderUser, type AuthenticatedRequest } from './middleware/auth';
+import { attachCommanderUser, requireAdminRank, type AuthenticatedRequest } from './middleware/auth';
 import { validateBody } from './middleware/validate';
 import { errorHandler, securityHeaders } from './middleware/security';
 import {
+  AdminGenerateDemoCodeSchema,
+  AdminRankUpdateSchema,
   BriefingRequestSchema,
   ChaosEventSchema,
   CreateOrderSchema,
+  DemoCodeRedeemSchema,
   DrillEvaluateSchema,
   DrillGenerateSchema,
   MissionPatchSchema,
@@ -55,6 +65,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 const portFlag = process.argv.find((a) => a.startsWith('--port='))?.split('=')[1];
 const PORT = Number(portFlag || process.env.PORT || 3001);
 const startedAtMs = Date.now();
@@ -85,9 +96,21 @@ const aiLimiter = rateLimit({
   message: { error: 'AI rate limit reached. Please wait a moment.', code: 'AI_RATE_LIMITED' },
 });
 
+const authCodeLimiter = rateLimit({
+  windowMs: 5 * 60_000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: 'Too many secret auth code attempts. Please wait before trying again.',
+    code: 'AUTH_CODE_RATE_LIMITED',
+  },
+});
+
 app.use('/api', apiLimiter);
 
-const engine = new SwarmSimulationEngine('coastal-cyclone');
+const simManager = new SimulationManager();
+const engine = simManager.getDefaultEngine();
 
 if (process.env.VITEST !== 'true') {
   fetchOpenMeteoWeather(engine.getState().geoAnchor)
@@ -95,8 +118,12 @@ if (process.env.VITEST !== 'true') {
     .catch(() => undefined);
 
   setInterval(() => {
-    engine.advanceIfRunning();
+    simManager.tickActiveSessions();
   }, 1400);
+}
+
+function getEngineForReq(req: AuthenticatedRequest): SwarmSimulationEngine {
+  return simManager.getEngine(req.user!.sessionKey);
 }
 
 const OPENAPI_SPEC = {
@@ -167,9 +194,35 @@ function buildApiRouter(): Router {
     });
   });
 
+  router.get('/scenarios', (_req, res) => {
+    res.json(SCENARIO_CATALOG);
+  });
+
   router.get('/openapi.json', (_req, res) => {
     res.json(OPENAPI_SPEC);
   });
+
+  // Public Secret Auth Code redemption endpoint for Instant Demo Commander Access
+  router.post(
+    '/auth/demo-code',
+    authCodeLimiter,
+    validateBody(DemoCodeRedeemSchema),
+    async (req, res) => {
+      const { secretCode, fullName } = req.body as { secretCode: string; fullName: string };
+      const result = await demoAccessService.redeemSecretCode(secretCode, fullName);
+      if (!result.valid) {
+        res.status(401).json({
+          error: result.reason ?? 'Invalid or expired secret auth code',
+          code: 'INVALID_DEMO_CODE',
+        });
+        return;
+      }
+      res.json(result);
+    }
+  );
+
+  // All operational, AI, telemetry, and persistence routes require authenticated commander session
+  router.use(attachCommanderUser);
 
   router.get('/postman.json', (req, res) => {
     const baseUrl = `${req.protocol}://${req.get('host') ?? `localhost:${PORT}`}`;
@@ -198,6 +251,7 @@ function buildApiRouter(): Router {
     res.json({
       uptimeSeconds: Math.round((Date.now() - startedAtMs) / 1000),
       sseSubscribers,
+      activeSessions: simManager.getActiveCount(),
       memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
       breakers: [
         openMeteoBreaker.getStatus(),
@@ -207,17 +261,17 @@ function buildApiRouter(): Router {
     });
   });
 
-  router.get('/audit', (req, res) => {
+  router.get('/audit', (req: AuthenticatedRequest, res) => {
     const actor = req.query.actor ? String(req.query.actor) : undefined;
     const severity = req.query.severity ? String(req.query.severity) : undefined;
-    const items = engine
+    const items = getEngineForReq(req)
       .getState()
       .messages.filter((m) => (!actor || m.from === actor) && (!severity || m.severity === severity));
     res.json({ total: items.length, entries: items });
   });
 
-  router.get('/export/orders.csv', (_req, res) => {
-    const orders = engine.getState().orders;
+  router.get('/export/orders.csv', (req: AuthenticatedRequest, res) => {
+    const orders = getEngineForReq(req).getState().orders;
     const escapeCsv = (val: unknown) => `"${String(val ?? '').replaceAll('"', '""')}"`;
     const header = [
       'id',
@@ -254,23 +308,19 @@ function buildApiRouter(): Router {
     res.send([header, ...rows].join('\n'));
   });
 
-  router.get('/scenarios', (_req, res) => {
-    res.json(SCENARIO_CATALOG);
+  router.get('/state', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).getState());
   });
 
-  router.get('/state', (_req, res) => {
-    res.json(engine.getState());
+  router.get('/orders', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).getState().orders);
   });
 
-  router.get('/orders', (_req, res) => {
-    res.json(engine.getState().orders);
+  router.get('/vehicles', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).getState().vehicles);
   });
 
-  router.get('/vehicles', (_req, res) => {
-    res.json(engine.getState().vehicles);
-  });
-
-  router.get('/routes/analyze', (req, res) => {
+  router.get('/routes/analyze', (req: AuthenticatedRequest, res) => {
     const from = String(req.query.from || '');
     const to = String(req.query.to || '');
     const vehicleId = req.query.vehicleId ? String(req.query.vehicleId) : undefined;
@@ -278,13 +328,13 @@ function buildApiRouter(): Router {
       res.status(400).json({ error: 'from and to node IDs are required' });
       return;
     }
-    res.json(engine.analyzeRoute(from, to, vehicleId));
+    res.json(getEngineForReq(req).analyzeRoute(from, to, vehicleId));
   });
 
-  router.get('/routes/geometry', async (req, res) => {
+  router.get('/routes/geometry', async (req: AuthenticatedRequest, res) => {
     const from = String(req.query.from || '');
     const to = String(req.query.to || '');
-    const st = engine.getState();
+    const st = getEngineForReq(req).getState();
     const fromNode = st.nodes.find((n) => n.id === from);
     const toNode = st.nodes.find((n) => n.id === to);
     if (!fromNode || !toNode) {
@@ -295,21 +345,23 @@ function buildApiRouter(): Router {
     res.json(geom);
   });
 
-  router.get('/replay', (_req, res) => {
-    res.json({ frames: engine.getReplayFrames() });
+  router.get('/replay', (req: AuthenticatedRequest, res) => {
+    res.json({ frames: getEngineForReq(req).getReplayFrames() });
   });
 
-  router.get('/weather/live', async (_req, res) => {
-    const telemetry = await fetchOpenMeteoWeather(engine.getState().geoAnchor);
+  router.get('/weather/live', async (req: AuthenticatedRequest, res) => {
+    const telemetry = await fetchOpenMeteoWeather(getEngineForReq(req).getState().geoAnchor);
     res.json(telemetry);
   });
 
-  router.post('/weather/sync', async (_req, res) => {
-    const telemetry = await fetchOpenMeteoWeather(engine.getState().geoAnchor);
-    res.json(engine.applyLiveWeather(telemetry));
+  router.post('/weather/sync', async (req: AuthenticatedRequest, res) => {
+    const userEngine = getEngineForReq(req);
+    const telemetry = await fetchOpenMeteoWeather(userEngine.getState().geoAnchor);
+    res.json(userEngine.applyLiveWeather(telemetry));
   });
 
-  router.get('/stream', (req, res) => {
+  router.get('/stream', (req: AuthenticatedRequest, res) => {
+    const userEngine = getEngineForReq(req);
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
@@ -320,8 +372,8 @@ function buildApiRouter(): Router {
     };
 
     sseSubscribers += 1;
-    sendState(engine.getState());
-    const unsubscribe = engine.subscribe(sendState);
+    sendState(userEngine.getState());
+    const unsubscribe = userEngine.subscribe(sendState);
 
     req.on('close', () => {
       sseSubscribers = Math.max(0, sseSubscribers - 1);
@@ -329,72 +381,74 @@ function buildApiRouter(): Router {
     });
   });
 
-  router.post('/scenario', validateBody(ScenarioSelectSchema), async (req, res) => {
+  router.post('/scenario', validateBody(ScenarioSelectSchema), async (req: AuthenticatedRequest, res) => {
     const { scenarioId } = req.body as { scenarioId: ScenarioId };
-    const next = engine.resetScenario(scenarioId);
+    const userEngine = getEngineForReq(req);
+    const next = userEngine.resetScenario(scenarioId);
     fetchOpenMeteoWeather(next.geoAnchor)
-      .then((wx) => engine.applyLiveWeather(wx))
+      .then((wx) => userEngine.applyLiveWeather(wx))
       .catch(() => undefined);
     res.json(next);
   });
 
-  router.post('/control', (req, res) => {
+  router.post('/control', (req: AuthenticatedRequest, res) => {
+    const userEngine = getEngineForReq(req);
     const { running, speedMultiplier, autonomyMode, stepTicks } = req.body as {
       running?: boolean;
       speedMultiplier?: 1 | 2 | 5;
       autonomyMode?: AutonomyMode;
       stepTicks?: number;
     };
-    if (typeof running === 'boolean') engine.setRunning(running);
+    if (typeof running === 'boolean') userEngine.setRunning(running);
     if (speedMultiplier === 1 || speedMultiplier === 2 || speedMultiplier === 5) {
-      engine.setSpeed(speedMultiplier);
+      userEngine.setSpeed(speedMultiplier);
     }
     if (autonomyMode === 'AUTONOMOUS' || autonomyMode === 'SUPERVISED') {
-      engine.setAutonomyMode(autonomyMode);
+      userEngine.setAutonomyMode(autonomyMode);
     }
     if (typeof stepTicks === 'number' && stepTicks > 0) {
-      engine.step(Math.min(10, stepTicks));
+      userEngine.step(Math.min(10, stepTicks));
     }
-    res.json(engine.getState());
+    res.json(userEngine.getState());
   });
 
-  router.post('/orders', validateBody(CreateOrderSchema), (req, res) => {
-    res.json(engine.createManualOrder(req.body));
+  router.post('/orders', validateBody(CreateOrderSchema), (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).createManualOrder(req.body));
   });
 
-  router.post('/vehicles/:id/action', (req, res) => {
+  router.post('/vehicles/:id/action', (req: AuthenticatedRequest, res) => {
     const { action } = req.body as { action?: 'REFUEL' | 'RECALL' };
     if (action !== 'REFUEL' && action !== 'RECALL') {
       res.status(400).json({ error: 'action must be REFUEL or RECALL' });
       return;
     }
-    res.json(engine.vehicleAction(req.params.id, action));
+    res.json(getEngineForReq(req).vehicleAction(String(req.params.id), action));
   });
 
-  router.post('/depots/:id/toggle', (req, res) => {
-    res.json(engine.toggleDepot(req.params.id));
+  router.post('/depots/:id/toggle', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).toggleDepot(String(req.params.id)));
   });
 
-  router.post('/edges/:id/toggle', (req, res) => {
-    res.json(engine.toggleEdge(req.params.id));
+  router.post('/edges/:id/toggle', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).toggleEdge(String(req.params.id)));
   });
 
-  router.post('/chaos', validateBody(ChaosEventSchema), (req, res) => {
-    res.json(engine.injectChaosEvent(req.body));
+  router.post('/chaos', validateBody(ChaosEventSchema), (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).injectChaosEvent(req.body));
   });
 
-  router.post('/decisions/:id/approve', (req, res) => {
-    res.json(engine.approveDecision(req.params.id));
+  router.post('/decisions/:id/approve', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).approveDecision(String(req.params.id)));
   });
 
-  router.post('/decisions/:id/reject', (req, res) => {
-    res.json(engine.rejectDecision(req.params.id));
+  router.post('/decisions/:id/reject', (req: AuthenticatedRequest, res) => {
+    res.json(getEngineForReq(req).rejectDecision(String(req.params.id)));
   });
 
   // AI Endpoints (rate-limited + Zod-validated)
-  router.post('/briefing', aiLimiter, validateBody(BriefingRequestSchema), async (req, res) => {
+  router.post('/briefing', aiLimiter, validateBody(BriefingRequestSchema), async (req: AuthenticatedRequest, res) => {
     const { question, apiKey } = req.body;
-    const briefing = await generateBriefing(engine.getState(), question, apiKey);
+    const briefing = await generateBriefing(getEngineForReq(req).getState(), question, apiKey);
     res.json(briefing);
   });
 
@@ -402,22 +456,105 @@ function buildApiRouter(): Router {
     '/missions/plan',
     aiLimiter,
     validateBody(RecoveryPlanSchema),
-    async (req, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const { days, apiKey } = req.body;
-      const plan = await generateRecoveryPlanContent(engine.getState(), days, apiKey);
+      const plan = await generateRecoveryPlanContent(getEngineForReq(req).getState(), days, apiKey);
       res.json(plan);
     }
   );
 
-  // Protected Commander Routes (Supabase JWT verified when configured, Demo Commander fallback locally)
+  // Protected Commander Routes (Supabase JWT or Admin Secret Auth Code)
   router.get('/profile', attachCommanderUser, async (req: AuthenticatedRequest, res) => {
     const profile = await persistenceStore.getProfile(
       req.user!.id,
       req.user!.email,
       req.user!.accessToken
     );
-    res.json({ ...profile, authMode: req.user!.mode });
+    res.json({
+      ...profile,
+      authMode: req.user!.mode,
+      rankRole: req.user!.rankRole,
+      canManageDemoCodes: req.user!.mode === 'SUPABASE_JWT' && isAdminRank(req.user!.rankRole),
+      isHigherRankAdmin: req.user!.mode === 'SUPABASE_JWT' && isHigherRankAdmin(req.user!.rankRole),
+    });
   });
+
+  // Admin & Higher-Rank Admin Secret Auth Code Management
+  router.get('/admin/demo-codes', requireAdminRank, async (req: AuthenticatedRequest, res) => {
+    const codes = await demoAccessService.listCodes(req.user!.accessToken);
+    res.json({
+      rankRole: req.user!.rankRole,
+      codes,
+    });
+  });
+
+  router.post(
+    '/admin/demo-codes',
+    requireAdminRank,
+    validateBody(AdminGenerateDemoCodeSchema),
+    async (req: AuthenticatedRequest, res) => {
+      const { label, expiresInHours, maxUses } = req.body as {
+        label: string;
+        expiresInHours: number;
+        maxUses: number;
+      };
+      const created = await demoAccessService.generateCode({
+        adminId: req.user!.id,
+        adminEmail: req.user!.email,
+        adminRank: req.user!.rankRole as 'ADMIN' | 'SUPREME_COMMANDER',
+        label,
+        expiresInHours,
+        maxUses,
+        accessToken: req.user!.accessToken,
+      });
+      res.status(201).json(created);
+    }
+  );
+
+  router.delete(
+    '/admin/demo-codes/:id',
+    requireAdminRank,
+    async (req: AuthenticatedRequest, res) => {
+      const revoked = await demoAccessService.revokeCode(
+        String(req.params.id),
+        req.user!.accessToken
+      );
+      if (!revoked) {
+        res.status(404).json({ error: 'Secret auth code not found' });
+        return;
+      }
+      res.json({ revoked: true, id: String(req.params.id) });
+    }
+  );
+
+  router.post(
+    '/admin/ranks',
+    requireAdminRank,
+    validateBody(AdminRankUpdateSchema),
+    async (req: AuthenticatedRequest, res) => {
+      if (!isHigherRankAdmin(req.user!.rankRole)) {
+        res.status(403).json({
+          error: 'Forbidden: Only Higher-Rank Admins (SUPREME_COMMANDER) can change commander ranks.',
+          code: 'HIGHER_RANK_ADMIN_REQUIRED',
+        });
+        return;
+      }
+      const { targetEmail, rankRole } = req.body as {
+        targetEmail: string;
+        rankRole: 'FIELD_OFFICER' | 'SENIOR_COORDINATOR' | 'ADMIN' | 'SUPREME_COMMANDER';
+      };
+      const outcome = await demoAccessService.updateCommanderRank(
+        targetEmail,
+        rankRole,
+        req.user!.accessToken
+      );
+      if (!outcome.ok) {
+        res.status(400).json({ error: outcome.error ?? 'Failed to update commander rank' });
+        return;
+      }
+      res.json({ ok: true, targetEmail, rankRole });
+    }
+  );
 
   router.put(
     '/profile',
@@ -447,7 +584,7 @@ function buildApiRouter(): Router {
       const saved = await persistenceStore.saveMission(
         req.user!.id,
         req.body.title,
-        engine.getState(),
+        getEngineForReq(req).getState(),
         req.user!.accessToken
       );
       res.status(201).json(saved);
@@ -493,7 +630,7 @@ function buildApiRouter(): Router {
     attachCommanderUser,
     validateBody(DrillGenerateSchema),
     async (req: AuthenticatedRequest, res) => {
-      const st = engine.getState();
+      const st = getEngineForReq(req).getState();
       const generated = await generateCrisisDrillContent(
         st,
         req.body.difficulty,

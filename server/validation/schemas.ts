@@ -87,6 +87,22 @@ export const NoteCreateSchema = z.object({
   noteType: z.enum(['tactical', 'weather', 'supply']).optional().default('tactical'),
 });
 
+export const DemoCodeRedeemSchema = z.object({
+  secretCode: z.string().trim().min(6, 'Enter a valid secret auth code').max(120),
+  fullName: z.string().trim().min(2).max(80).optional().default('Demo Commander'),
+});
+
+export const AdminGenerateDemoCodeSchema = z.object({
+  label: z.string().trim().min(2).max(80).optional().default('Hackathon Demo Access'),
+  expiresInHours: z.number().int().min(1).max(720).optional().default(24),
+  maxUses: z.number().int().min(1).max(500).optional().default(10),
+});
+
+export const AdminRankUpdateSchema = z.object({
+  targetEmail: z.string().trim().email(),
+  rankRole: z.enum(['FIELD_OFFICER', 'SENIOR_COORDINATOR', 'ADMIN', 'SUPREME_COMMANDER']),
+});
+
 // Gemini Structured Output Schemas
 export const GeminiBriefingJsonSchema = z.object({
   headline: z.string().min(5),

@@ -146,7 +146,7 @@ export const DrillsPage: React.FC = () => {
                   AI Crisis Commander Drill & Evaluation
                 </h1>
                 <p className="text-xs text-slate-400">
-                  Test your disaster logistics judgment against live theater conditions; Gemini grades your response 0–10.
+                  Test your disaster logistics judgment against live theater conditions; Core AI grades your response 0–10.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -188,7 +188,7 @@ export const DrillsPage: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-sm text-cyan-200">{activeDrill.title}</span>
                     <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
-                      {activeDrill.source}
+                      {activeDrill.source === 'GEMINI_AI' ? 'CORE AI' : 'SWARM ENGINE'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-200 leading-relaxed">
@@ -221,7 +221,7 @@ export const DrillsPage: React.FC = () => {
                       className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      {evaluating ? 'Evaluating with Gemini...' : 'Submit Plan for AI Evaluation'}
+                      {evaluating ? 'Evaluating Plan...' : 'Submit Plan for AI Evaluation'}
                     </button>
                   </form>
                 ) : (
@@ -303,7 +303,7 @@ export const DrillsPage: React.FC = () => {
                   Multi-Day Recovery Schedule
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Gemini generates a structured day-by-day stabilization roadmap for the active theater.
+                  Generates a structured day-by-day stabilization roadmap for the active theater.
                 </p>
               </div>
             </div>
@@ -331,7 +331,9 @@ export const DrillsPage: React.FC = () => {
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-teal-200">{recoveryPlan.plan_title}</span>
-                  <span className="text-[10px] font-mono text-slate-400">{recoveryPlan.source}</span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {recoveryPlan.source === 'GEMINI_AI' ? 'CORE AI' : 'SWARM ENGINE'}
+                  </span>
                 </div>
                 <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
                   {recoveryPlan.milestones.map((m) => (

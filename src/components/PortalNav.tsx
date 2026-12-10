@@ -1,6 +1,8 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { GovBanner } from './GovBanner';
+import { ThemeToggle } from './ThemeToggle';
 import {
   Activity,
   Bookmark,
@@ -28,7 +30,9 @@ export const PortalNav: React.FC = () => {
   ];
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="sticky top-0 z-40">
+      <GovBanner />
+      <header className="bg-slate-950/90 backdrop-blur-md border-b border-slate-800/80 px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
       <Link to="/" className="flex items-center gap-2.5">
         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-teal-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
           <Shield className="w-4 h-4 text-slate-950 stroke-[2.5]" />
@@ -60,14 +64,20 @@ export const PortalNav: React.FC = () => {
           );
         })}
 
+        <ThemeToggle />
         {user ? (
-          <button
-            onClick={handleLogout}
-            className="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-xs text-slate-300 hover:text-rose-200 flex items-center gap-1.5 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Sign Out
-          </button>
+          <div className="flex items-center gap-2 ml-1">
+            <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[10px] font-mono text-cyan-300">
+              {user.rankRole}
+            </span>
+            <button
+              onClick={handleLogout}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-800 hover:border-rose-500/40 text-xs text-slate-300 hover:text-rose-200 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          </div>
         ) : (
           <div className="flex items-center gap-2 ml-2">
             <Link
@@ -85,6 +95,7 @@ export const PortalNav: React.FC = () => {
           </div>
         )}
       </nav>
-    </header>
+      </header>
+    </div>
   );
 };
