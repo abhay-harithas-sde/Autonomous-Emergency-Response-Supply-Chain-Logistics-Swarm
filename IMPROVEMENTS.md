@@ -87,3 +87,11 @@ This document captures concrete architectural, algorithmic, and UX improvements 
   - `npm run test:coverage`: **75.16%** overall backend/shared statement & line coverage (`100%` on `security.ts`, `validate.ts`, `schemas.ts`, `swarmStateFactory.ts`, `shared/`).
   - `npm run test:e2e`: **4 passed (`28.8s`, 0 skipped)** with full WCAG 2.1 AA `color-contrast` enabled across Landing (Dark & Light), Login, Register, and Command Center Dashboard.
 - **Status**: `[x] Implemented & Verified`
+
+### 13. Full 100/100 Hardening, Predictive Scaling, Federation Ledger & Complete Page Auditing
+- **Gaps Addressed**:
+  - **AI Calibration & Caching**: Added `30s` bounded semantic SITREP cache, CoT evidence-first 4-dimension grading (`evidence_cited`, `dimension_scores`, `temperature: 0.1`), 15-case Golden AI Calibration Benchmark (`tests/llmBenchmark.test.ts`, `Spearman >= 0.85`, 0 verbosity bias), and visible CoT dimension bars in `DrillsPage.tsx`.
+  - **Predictive Routing, Delta SSE & Checkpointing**: Added `15`-tick storm corridor look-ahead (`/api/v1/storm-forecast`, live Watch card in `SitrepTabPanel.tsx`), `15m` Route Geometry cache, NDMA/USGS hazard fusion, compact `delta` SSE streaming (`sseDelta.ts`), priority/depletion/cold-chain batched dispatch, and durable `SimulationStore` + RLS migration `003`.
+  - **Sovereign Security & Infra**: Added SHA-256 hash-chained audit ledger across all engine mutations (`/api/v1/audit/verify`), HMAC-SHA256 civil-defense webhooks with ephemeral `crypto.randomBytes(32)` key fallback, cross-theater handoffs (`FederationStatusCard.tsx`), `USER node` Docker hardening, Nginx security/cache headers, `X-Request-Id` + structured observability, and `.env` bootstrap (`envLoader.ts`).
+  - **Code Quality & Comprehensive Testing**: Reduced EVERY hand-written file across `src/`, `server/`, and `shared/` strictly `< 500` raw lines (`App.tsx` via `ShortcutsModal.tsx`, `swarmEngine.ts` via `swarmChaos.ts` helpers), added `tests/loadAndContracts.test.ts` (`50` concurrent calls + OpenAPI/env parity), `tests/storeAndGeoCoverage.test.ts` (mocked DB & Google Routes/NDMA parsers), raised Vitest thresholds (`>= 85%`), and added WCAG 2.1 AA Playwright coverage across `/drills`, `/history`, and `/profile`.
+- **Status**: `[x] Implemented & Verified`

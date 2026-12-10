@@ -227,8 +227,10 @@ export const HistoryPage: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => toggleMissionFlag(m.id, { isFavourite: !m.isFavourite })}
                         title="Favourite"
+                        aria-label={m.isFavourite ? `Unfavourite ${m.title}` : `Favourite ${m.title}`}
                         className={`p-1.5 rounded-lg border cursor-pointer ${
                           m.isFavourite
                             ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
@@ -238,22 +240,28 @@ export const HistoryPage: React.FC = () => {
                         <Star className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => toggleMissionFlag(m.id, { isArchived: !m.isArchived })}
                         title={m.isArchived ? 'Unarchive' : 'Archive'}
+                        aria-label={m.isArchived ? `Unarchive ${m.title}` : `Archive ${m.title}`}
                         className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
                       >
                         <Archive className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => exportMissionJson(m)}
                         title="Export JSON"
+                        aria-label={`Export ${m.title} as JSON`}
                         className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-cyan-300 hover:text-white cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => deleteMission(m.id)}
                         title="Delete"
+                        aria-label={`Delete mission ${m.title}`}
                         className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -303,7 +311,9 @@ export const HistoryPage: React.FC = () => {
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => deleteNote(n.id)}
+                    aria-label={`Delete note ${n.noteText.slice(0, 30)}`}
                     className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />

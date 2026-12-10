@@ -289,7 +289,12 @@ export function registerCommanderRoutes(router: Router, ctx: ApiRouteContext): v
         req.user!.accessToken
       );
 
-      res.json({ ...saved, evaluationSource: evaluation.source });
+      res.json({
+        ...saved,
+        evaluationSource: evaluation.source,
+        evidenceCited: evaluation.evidence_cited ?? [],
+        dimensionScores: evaluation.dimension_scores ?? null,
+      });
     }
   );
 

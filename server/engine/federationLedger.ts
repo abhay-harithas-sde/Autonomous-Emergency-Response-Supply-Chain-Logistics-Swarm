@@ -44,6 +44,7 @@ export interface InterTheaterHandoffProposal {
 
 const GENESIS_HASH = '0'.repeat(64);
 const MAX_LEDGER_ENTRIES = 500;
+const EPHEMERAL_WEBHOOK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function computeEntryHash(
   index: number,
@@ -147,7 +148,10 @@ export function signCivilDefenseWebhook(
   state: SimulationState,
   eventType: SignedWebhookEnvelope['eventType']
 ): SignedWebhookEnvelope {
-  const secret = process.env.WEBHOOK_SIGNING_SECRET?.trim() || process.env.DEMO_TOKEN_SECRET?.trim() || 'pathweave-ndma-webhook-dev-key';
+  const secret =
+    process.env.WEBHOOK_SIGNING_SECRET?.trim() ||
+    process.env.DEMO_TOKEN_SECRET?.trim() ||
+    EPHEMERAL_WEBHOOK_SECRET;
   const issuedAt = new Date().toISOString();
   const payload = {
     scenarioId: state.scenarioId,

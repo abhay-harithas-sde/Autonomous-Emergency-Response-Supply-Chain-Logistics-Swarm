@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { AgentId, SimulationState } from '@shared/types';
-import { Activity, KeyRound, Sparkles } from 'lucide-react';
+import { Activity, CloudLightning, KeyRound, Sparkles } from 'lucide-react';
 
 interface StormForecastEntry {
   edgeId: string;
@@ -37,6 +37,18 @@ export const SitrepTabPanel: React.FC<SitrepTabPanelProps> = ({ state }) => {
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [briefing, setBriefing] = useState<BriefingData | null>(null);
   const [loadingBriefing, setLoadingBriefing] = useState(false);
+  const [liveForecast, setLiveForecast] = useState<StormForecastEntry[]>([]);
+
+  useEffect(() => {
+    apiFetch('/api/v1/storm-forecast?ticks=15')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.atRiskCorridors)) {
+          setLiveForecast(data.atRiskCorridors as StormForecastEntry[]);
+        }
+      })
+      .catch(() => undefined);
+  }, [apiFetch, state.scenarioId, state.tick]);
 
   const handleGenerateBriefing = async () => {
     setLoadingBriefing(true);
@@ -119,6 +131,25 @@ export const SitrepTabPanel: React.FC<SitrepTabPanelProps> = ({ state }) => {
           </span>
         </div>
       </div>
+
+      {liveForecast.length > 0 && (
+        <div className="p-3 rounded-xl bg-amber-950/25 border border-amber-500/35 space-y-1.5">
+          <div className="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+            <CloudLightning className="w-3.5 h-3.5" />
+            Proactive 15-Tick Storm Corridor Watch ({liveForecast.length})
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {liveForecast.slice(0, 4).map((sf) => (
+              <span
+                key={sf.edgeId}
+                className="text-[10px] px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-200 font-mono"
+              >
+                {sf.from}↔{sf.to} ({sf.projectedStatus} +{sf.etaTicks}t)
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2">
         <div className="text-xs font-semibold text-slate-200">Swarm Agent Activity Distribution</div>

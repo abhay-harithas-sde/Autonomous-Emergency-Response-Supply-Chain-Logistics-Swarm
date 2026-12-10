@@ -198,18 +198,25 @@ describe('Phase 1-5 Scaling Plan: AI Benchmark, Checkpoints, Hazard Fusion & Fed
     expect(tampered.valid).toBe(false);
     expect(tampered.brokenAtIndex).toBe(1);
 
-    const engine = new SwarmSimulationEngine('coastal-cyclone');
-    const st = engine.getState();
-    const hook = signCivilDefenseWebhook(st, 'HUB_CRITICAL_DEPLETION');
-    const expectedHmac = crypto
-      .createHmac('sha256', 'pathweave-ndma-webhook-dev-key')
-      .update(`${hook.eventType}|${hook.issuedAt}|${JSON.stringify(hook.payload)}`)
-      .digest('hex');
-    expect(hook.signatureHex).toBe(expectedHmac);
+    const prevHookSecret = process.env.WEBHOOK_SIGNING_SECRET;
+    process.env.WEBHOOK_SIGNING_SECRET = 'test-signing-key';
+    try {
+      const engine = new SwarmSimulationEngine('coastal-cyclone');
+      const st = engine.getState();
+      const hook = signCivilDefenseWebhook(st, 'HUB_CRITICAL_DEPLETION');
+      const expectedHmac = crypto
+        .createHmac('sha256', 'test-signing-key')
+        .update(`${hook.eventType}|${hook.issuedAt}|${JSON.stringify(hook.payload)}`)
+        .digest('hex');
+      expect(hook.signatureHex).toBe(expectedHmac);
 
-    const handoffs = computeInterTheaterHandoffs(st);
-    expect(handoffs.length).toBeGreaterThanOrEqual(1);
-    expect(handoffs[0].toScenario).toBe('coastal-cyclone');
+      const handoffs = computeInterTheaterHandoffs(st);
+      expect(handoffs.length).toBeGreaterThanOrEqual(1);
+      expect(handoffs[0].toScenario).toBe('coastal-cyclone');
+    } finally {
+      if (prevHookSecret === undefined) delete process.env.WEBHOOK_SIGNING_SECRET;
+      else process.env.WEBHOOK_SIGNING_SECRET = prevHookSecret;
+    }
   });
 
   it('records structured API observability latency metrics and merges compact SSE delta frames', () => {

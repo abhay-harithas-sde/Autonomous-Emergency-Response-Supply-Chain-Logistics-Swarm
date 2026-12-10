@@ -17,6 +17,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { NavicIndiaGovCard } from './NavicIndiaGovCard';
+import { FederationStatusCard } from './FederationStatusCard';
 import {
   buildApiCodeSnippet,
   ENDPOINTS,
@@ -368,6 +369,8 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
         syncingIndiaGov={syncingIndiaGov}
         onSyncIndiaGov={handleSyncIndiaGov}
       />
+
+      <FederationStatusCard />
 
       {/* Interactive Developer API Portal & Multi-Language Samples */}
       <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">

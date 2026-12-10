@@ -145,3 +145,52 @@ export function applyChaosDisruption(
     }
   }
 }
+
+/** Toggles a supplier depot online or offline and logs backup allocation transition. */
+export function applyDepotToggle(
+  state: SimulationState,
+  depotId: string,
+  log: LogSwarmMessageFn
+): boolean {
+  const depot = state.depots.find((d) => d.id === depotId);
+  if (!depot) return false;
+  depot.online = !depot.online;
+  log(
+    'OPERATOR',
+    'BROKER-INV',
+    'INVENTORY_BID',
+    depot.online ? 'success' : 'critical',
+    `${depot.name} → ${depot.online ? 'ONLINE' : 'OFFLINE'}`,
+    depot.online
+      ? `Restored regional supply operations at ${depot.name}.`
+      : `Operator took ${depot.name} offline; BROKER-INV rerouting sourcing to backup depots.`
+  );
+  return true;
+}
+
+/** Reopens a blocked ground edge cleanly or reports whether bridge collapse is needed. */
+export function reopenBlockedEdge(
+  state: SimulationState,
+  edgeId: string,
+  log: LogSwarmMessageFn,
+  evaluateWeatherImpact: (announce: boolean) => void
+): 'MISSING' | 'REOPENED' | 'NEEDS_COLLAPSE' {
+  const edge = state.edges.find((e) => e.id === edgeId);
+  if (!edge || edge.roadType === 'AIR_CORRIDOR') return 'MISSING';
+  if (edge.status !== 'BLOCKED') return 'NEEDS_COLLAPSE';
+
+  edge.manuallyBlocked = false;
+  edge.status = 'OPEN';
+  edge.hazardReason = undefined;
+  edge.trafficFactor = 1.0;
+  log(
+    'OPERATOR',
+    'PATHFINDER-NAV',
+    'HAZARD_ALERT',
+    'success',
+    `Corridor Reopened: ${edge.from}↔${edge.to}`,
+    `Operator cleared blockage on ${edge.id}; PATHFINDER-NAV may resume ground routing.`
+  );
+  evaluateWeatherImpact(false);
+  return 'REOPENED';
+}

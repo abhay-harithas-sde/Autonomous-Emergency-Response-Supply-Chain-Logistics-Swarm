@@ -238,4 +238,151 @@ test.describe('PathWeave Core Portal, Security, Accessibility & Dashboard E2E', 
     await expectZeroAxeViolations(page, 'Dashboard Command Center');
     expect(pageErrors).toEqual([]);
   });
+
+  test('5. Drills CoT rubric UI, History & Onboarding/Admin routes with WCAG AA Axe checks', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    const drillFixture = {
+      id: 'drill-e2e-1',
+      scenarioId: 'coastal-cyclone',
+      title: 'Cyclone Causeway Triage',
+      dilemmaPrompt: 'Coastal hospital low on cold-chain insulin.',
+      constraints: ['Ground bridge blocked', 'UAV ready'],
+      status: 'pending' as const,
+      source: 'SWARM_SYNTHESIS' as const,
+    };
+
+    await page.route('**/api/v1/**', async (route) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes('/api/v1/drills/evaluate') && method === 'POST') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ...drillFixture,
+            status: 'evaluated',
+            score: 9.4,
+            resultTier: 'Exceptional',
+            feedback: 'Calibrated multi-modal response.',
+            correctPoints: ['Dispatched Cargo UAV for cold-chain insulin'],
+            missingPoints: [],
+            improvedResponse: 'Already optimal.',
+            evidenceCited: ['Matched aerial cold-chain corridor deployment'],
+            dimensionScores: { triage: 9.5, modal_matching: 9.5, hazard_routing: 9.4, clarity: 9.0 },
+          }),
+        });
+        return;
+      }
+      if (url.includes('/api/v1/drills') && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([drillFixture]),
+        });
+        return;
+      }
+      if (url.includes('/api/v1/missions') && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([
+            {
+              id: 'm-1',
+              title: 'Saved Delta Snapshot',
+              scenarioId: 'coastal-cyclone',
+              simTimeLabel: 'T+00:24',
+              fulfillmentPct: 92,
+              activeConvoys: 3,
+              reroutesExecuted: 2,
+              populationServed: 18500,
+              isFavourite: true,
+              isArchived: false,
+              createdAt: '2026-12-10T00:00:00Z',
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.includes('/api/v1/notes') && method === 'GET') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([
+            {
+              id: 'n-1',
+              scenarioId: 'coastal-cyclone',
+              noteText: 'East bridge inspected clear.',
+              noteType: 'tactical',
+              createdAt: '2026-12-10T00:00:00Z',
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.includes('/api/v1/profile')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            id: 'e2e-demo-commander',
+            fullName: 'Judge Evaluator',
+            email: 'judge@pathweave.test',
+            agency: 'Emergency Response Ops',
+            experienceLevel: 'Senior Coordinator',
+            preferredScenario: 'coastal-cyclone',
+            defaultAutonomyMode: 'AUTONOMOUS',
+            alertThresholdHours: 3.0,
+            onboardingCompleted: true,
+            authMode: 'DEMO_ACCESS_CODE',
+            rankRole: 'DEMO_COMMANDER',
+            canManageDemoCodes: false,
+            isHigherRankAdmin: false,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+    });
+
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'pathweave_demo_code_session',
+        JSON.stringify({
+          accessToken: 'pw_demo.e2e-fixture-token',
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+          user: {
+            id: 'e2e-demo-commander',
+            email: 'judge@pathweave.test',
+            fullName: 'Judge Evaluator',
+            mode: 'DEMO_ACCESS_CODE',
+            rankRole: 'DEMO_COMMANDER',
+          },
+        })
+      );
+    });
+
+    await page.goto('/drills');
+    await expect(page.getByText('Cyclone Causeway Triage')).toBeVisible();
+    await page
+      .getByPlaceholder(/Write your tactical dispatch plan/i)
+      .fill('Deploy Cargo UAV for cold-chain insulin and route amphibious detour with backup reserve.');
+    await page.getByRole('button', { name: /Submit Plan for AI Evaluation/i }).click();
+    await expect(page.getByText(/Evidence Cited Before Scoring/i)).toBeVisible();
+    await expect(page.getByText(/Triage \(40%\)/i)).toBeVisible();
+    await expectZeroAxeViolations(page, 'Drills CoT Evaluation Page');
+
+    await page.goto('/history');
+    await expect(page.getByText('Saved Delta Snapshot')).toBeVisible();
+    await expectZeroAxeViolations(page, 'History Operations Page');
+
+    await page.goto('/profile');
+    await expect(page.getByRole('heading', { name: /Commander Profile & Swarm Preferences/i })).toBeVisible();
+    await expectZeroAxeViolations(page, 'Commander Profile & Vault Page');
+
+    expect(pageErrors).toEqual([]);
+  });
 });

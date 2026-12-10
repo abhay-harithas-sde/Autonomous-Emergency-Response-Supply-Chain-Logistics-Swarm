@@ -1,4 +1,11 @@
-import { AgentId, ReplayFrame, ScenarioId, SimulationState } from '../../shared/types';
+import {
+  AgentId,
+  MessageType,
+  ReplayFrame,
+  ScenarioId,
+  SimulationState,
+  SwarmMessage,
+} from '../../shared/types';
 import { buildScenario } from '../../shared/scenarios';
 import { buildSyntheticWeather } from './weatherIntegration';
 import { buildSyntheticSatelliteTelemetry } from './satelliteIntegration';
@@ -81,4 +88,45 @@ export function buildReplayFrame(state: SimulationState): ReplayFrame {
       status: v.status,
     })),
   };
+}
+
+/** Formats simulation tick count into T+HH:MM mission clock label. */
+export function formatSimTimeLabel(tick: number): string {
+  const totalMinutes = tick * 2;
+  const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+  const mm = String(totalMinutes % 60).padStart(2, '0');
+  return `T+${hh}:${mm}`;
+}
+
+/** Appends a bounded swarm audit log message and increments agent action telemetry. */
+export function appendSwarmLogMessage(
+  state: SimulationState,
+  msgId: string,
+  from: AgentId | 'OPERATOR',
+  to: AgentId | 'ALL',
+  type: MessageType,
+  severity: SwarmMessage['severity'],
+  title: string,
+  detail: string,
+  extra: { relatedOrderId?: string; relatedVehicleId?: string } = {}
+): void {
+  if (from !== 'OPERATOR') {
+    state.metrics.agentActionsCount[from] = (state.metrics.agentActionsCount[from] ?? 0) + 1;
+  }
+  const msg: SwarmMessage = {
+    id: msgId,
+    tick: state.tick,
+    timestamp: state.simTimeLabel,
+    from,
+    to,
+    type,
+    severity,
+    title,
+    detail,
+    ...extra,
+  };
+  state.messages.unshift(msg);
+  if (state.messages.length > 140) {
+    state.messages.length = 140;
+  }
 }

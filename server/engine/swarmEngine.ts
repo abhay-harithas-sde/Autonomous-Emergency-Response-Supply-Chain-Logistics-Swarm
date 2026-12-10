@@ -23,7 +23,12 @@ import {
   fuseExternalHazardsIntoCorridors,
 } from './swarmHazards';
 import { computeMetricsSnapshot } from './swarmMetrics';
-import { applyChaosDisruption, type ChaosDisruptionEvent } from './swarmChaos';
+import {
+  applyChaosDisruption,
+  applyDepotToggle,
+  reopenBlockedEdge,
+  type ChaosDisruptionEvent,
+} from './swarmChaos';
 import {
   approvePendingDispatch,
   executeDispatchCycle,
@@ -35,7 +40,12 @@ import {
   generateOrdersFromHubDeficits,
   PRIORITY_RANK,
 } from './swarmPlanner';
-import { buildInitialSimulationState, buildReplayFrame } from './swarmStateFactory';
+import {
+  appendSwarmLogMessage,
+  buildInitialSimulationState,
+  buildReplayFrame,
+  formatSimTimeLabel,
+} from './swarmStateFactory';
 
 export class SwarmSimulationEngine {
   private state: SimulationState;
@@ -54,10 +64,7 @@ export class SwarmSimulationEngine {
   }
 
   private formatSimTime(tick: number): string {
-    const totalMinutes = tick * 2; // 1 tick = 2 simulated minutes
-    const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
-    const mm = String(totalMinutes % 60).padStart(2, '0');
-    return `T+${hh}:${mm}`;
+    return formatSimTimeLabel(tick);
   }
 
   private createInitialState(scenarioId: ScenarioId): SimulationState {
@@ -73,26 +80,7 @@ export class SwarmSimulationEngine {
     detail: string,
     extra: { relatedOrderId?: string; relatedVehicleId?: string } = {}
   ): void {
-    if (from !== 'OPERATOR') {
-      this.state.metrics.agentActionsCount[from] =
-        (this.state.metrics.agentActionsCount[from] ?? 0) + 1;
-    }
-    const msg: SwarmMessage = {
-      id: this.nextId('MSG'),
-      tick: this.state.tick,
-      timestamp: this.state.simTimeLabel,
-      from,
-      to,
-      type,
-      severity,
-      title,
-      detail,
-      ...extra,
-    };
-    this.state.messages.unshift(msg);
-    if (this.state.messages.length > 140) {
-      this.state.messages.length = 140;
-    }
+    appendSwarmLogMessage(this.state, this.nextId('MSG'), from, to, type, severity, title, detail, extra);
   }
 
   private bootstrapInitialTriage(): void {
@@ -297,12 +285,14 @@ export class SwarmSimulationEngine {
 
   public approveDecision(decisionId: string, silent = false): SimulationState {
     approvePendingDispatch(this.state, decisionId, silent, (...args) => this.logMessage(...args));
+    federationLedger.append('OPERATOR', 'APPROVE_DECISION', this.state.scenarioId, decisionId);
     this.emit();
     return this.getState();
   }
 
   public rejectDecision(decisionId: string): SimulationState {
     rejectPendingDispatch(this.state, decisionId, (...args) => this.logMessage(...args));
+    federationLedger.append('OPERATOR', 'REJECT_DECISION', this.state.scenarioId, decisionId);
     this.emit();
     return this.getState();
   }
@@ -348,6 +338,12 @@ export class SwarmSimulationEngine {
       `Manual Relief Order ${order.id}`,
       `Requested ${input.quantity} ${SUPPLY_META[input.supply].unit} of ${SUPPLY_META[input.supply].short} for ${hub.name} [${input.priority}].`,
       { relatedOrderId: order.id }
+    );
+    federationLedger.append(
+      'OPERATOR',
+      'MANUAL_ORDER',
+      this.state.scenarioId,
+      `${order.id}:${input.supply}x${input.quantity}->${hub.id}`
     );
 
     this.runDispatchCycle();
@@ -433,19 +429,10 @@ export class SwarmSimulationEngine {
   }
 
   public toggleDepot(depotId: string): SimulationState {
-    const depot = this.state.depots.find((d) => d.id === depotId);
-    if (!depot) return this.getState();
-    depot.online = !depot.online;
-    this.logMessage(
-      'OPERATOR',
-      'BROKER-INV',
-      'INVENTORY_BID',
-      depot.online ? 'success' : 'critical',
-      `${depot.name} → ${depot.online ? 'ONLINE' : 'OFFLINE'}`,
-      depot.online
-        ? `Restored regional supply operations at ${depot.name}.`
-        : `Operator took ${depot.name} offline; BROKER-INV rerouting sourcing to backup depots.`
-    );
+    if (!applyDepotToggle(this.state, depotId, (...args) => this.logMessage(...args))) {
+      return this.getState();
+    }
+    federationLedger.append('OPERATOR', 'TOGGLE_DEPOT', this.state.scenarioId, depotId);
     this.runDispatchCycle();
     this.recomputeMetrics(false);
     this.emit();
@@ -453,25 +440,15 @@ export class SwarmSimulationEngine {
   }
 
   public toggleEdge(edgeId: string): SimulationState {
-    const edge = this.state.edges.find((e) => e.id === edgeId);
-    if (!edge || edge.roadType === 'AIR_CORRIDOR') return this.getState();
-    if (edge.status === 'BLOCKED') {
-      edge.manuallyBlocked = false;
-      edge.status = 'OPEN';
-      edge.hazardReason = undefined;
-      edge.trafficFactor = 1.0;
-      this.logMessage(
-        'OPERATOR',
-        'PATHFINDER-NAV',
-        'HAZARD_ALERT',
-        'success',
-        `Corridor Reopened: ${edge.from}↔${edge.to}`,
-        `Operator cleared blockage on ${edge.id}; PATHFINDER-NAV may resume ground routing.`
-      );
-      this.evaluateWeatherImpact(false);
-    } else {
-      return this.injectChaosEvent({ type: 'BRIDGE_COLLAPSE', edgeId });
-    }
+    const res = reopenBlockedEdge(
+      this.state,
+      edgeId,
+      (...args) => this.logMessage(...args),
+      (announce) => this.evaluateWeatherImpact(announce)
+    );
+    if (res === 'MISSING') return this.getState();
+    if (res === 'NEEDS_COLLAPSE') return this.injectChaosEvent({ type: 'BRIDGE_COLLAPSE', edgeId });
+    federationLedger.append('OPERATOR', 'REOPEN_EDGE', this.state.scenarioId, edgeId);
     this.runDispatchCycle();
     this.recomputeMetrics(false);
     this.emit();

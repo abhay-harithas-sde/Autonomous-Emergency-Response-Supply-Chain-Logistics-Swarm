@@ -25,6 +25,13 @@ interface DrillItem {
   missingPoints?: string[];
   improvedResponse?: string;
   followUpQuestion?: string;
+  evidenceCited?: string[];
+  dimensionScores?: {
+    triage: number;
+    modal_matching: number;
+    hazard_routing: number;
+    clarity: number;
+  } | null;
   status: 'pending' | 'evaluated';
   source: 'GEMINI_AI' | 'SWARM_SYNTHESIS';
 }
@@ -235,6 +242,38 @@ export const DrillsPage: React.FC = () => {
                       <span className="text-[10px] text-slate-400">Evaluated</span>
                     </div>
                     <p className="text-slate-200 leading-relaxed">{activeDrill.feedback}</p>
+
+                    {activeDrill.dimensionScores && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        {[
+                          ['Triage (40%)', activeDrill.dimensionScores.triage],
+                          ['Modal (25%)', activeDrill.dimensionScores.modal_matching],
+                          ['Routing (25%)', activeDrill.dimensionScores.hazard_routing],
+                          ['Clarity (10%)', activeDrill.dimensionScores.clarity],
+                        ].map(([label, val]) => (
+                          <div
+                            key={String(label)}
+                            className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-center"
+                          >
+                            <div className="text-[10px] text-slate-400">{label}</div>
+                            <div className="text-xs font-bold text-cyan-300">{val}/10</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {activeDrill.evidenceCited && activeDrill.evidenceCited.length > 0 && (
+                      <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1">
+                        <div className="text-[10px] font-bold text-cyan-300 uppercase">
+                          Evidence Cited Before Scoring
+                        </div>
+                        <ul className="list-disc list-inside text-[11px] text-slate-300 space-y-0.5">
+                          {activeDrill.evidenceCited.map((ev, i) => (
+                            <li key={i}>{ev}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="p-2.5 rounded-lg bg-emerald-950/25 border border-emerald-500/25 space-y-1">
