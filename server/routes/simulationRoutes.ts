@@ -154,7 +154,9 @@ export function registerSimulationRoutes(router: Router, ctx: ApiRouteContext): 
       navic,
       indiaGov: st.indiaGovTelemetry,
       googleMaps: {
-        routesApiConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim()),
+        routesApiConfigured: Boolean(
+          process.env.GOOGLE_MAPS_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim()
+        ),
         embedKeyConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim()),
         theaterMapUrl: buildGoogleMapsTheaterUrl(st.geoAnchor),
       },

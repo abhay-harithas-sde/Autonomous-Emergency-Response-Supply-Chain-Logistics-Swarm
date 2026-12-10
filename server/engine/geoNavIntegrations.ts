@@ -302,7 +302,8 @@ export async function fetchUnifiedRoadGeometry(
   if (cached) {
     roadGeometryCache.delete(cacheKey);
   }
-  const googleKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
+  const googleKey =
+    process.env.GOOGLE_MAPS_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
 
   if (googleKey && process.env.VITEST !== 'true') {
     const [lat1, lng1] = xyToLatLng(fromNode.x, fromNode.y, anchor);

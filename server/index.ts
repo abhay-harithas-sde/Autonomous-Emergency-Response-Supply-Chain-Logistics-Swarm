@@ -208,10 +208,13 @@ function buildApiRouter(): Router {
   });
 
   router.get('/system/config-status', (_req, res) => {
+    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
     res.json({
       supabaseConfigured: isSupabaseConfigured(),
-      geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      googleRoutesConfigured: Boolean(process.env.GOOGLE_MAPS_API_KEY?.trim()),
+      geminiConfigured,
+      googleRoutesConfigured: Boolean(
+        process.env.GOOGLE_MAPS_API_KEY?.trim() || geminiConfigured
+      ),
       googleMapsEmbedConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim()),
     });
   });
