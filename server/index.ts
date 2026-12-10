@@ -1,3 +1,4 @@
+import './utils/envLoader';
 import express, { Router } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -33,7 +34,16 @@ import { registerSimulationRoutes } from './routes/simulationRoutes';
 import { registerCommanderRoutes } from './routes/commanderRoutes';
 import type { ApiRouteContext } from './routes/context';
 
-const PORT = Number(process.env.PORT || 8000);
+function resolveListenPort(): number {
+  const portArg = process.argv.find((arg) => arg.startsWith('--port='));
+  if (portArg) {
+    const parsed = Number(portArg.split('=')[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return Number(process.env.PORT || 8000);
+}
+
+const PORT = resolveListenPort();
 const app = express();
 const startedAtMs = Date.now();
 let sseSubscribers = 0;
