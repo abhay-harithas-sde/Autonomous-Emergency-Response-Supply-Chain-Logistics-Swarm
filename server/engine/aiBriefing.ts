@@ -13,73 +13,42 @@ export interface BriefingResponse {
   stormForecast?: CorridorForecastHazard[];
 }
 
-export function buildDeterministicBriefing(
-  state: SimulationState,
-  question?: string
-): BriefingResponse {
-  const { metrics, hubs, edges, vehicles, depots, orders } = state;
-  const criticalHubs = hubs
-    .filter((h) => Object.values(h.needs).some((v) => v > 0))
-    .sort((a, b) => a.depletionHoursLeft - b.depletionHoursLeft);
-
+function buildBriefingSummary(state: SimulationState, question?: string): string {
+  const { metrics, edges, vehicles, depots, orders } = state;
   const blockedCorridors = edges.filter((e) => e.status === 'BLOCKED');
-  const isolatedNodes = state.nodes.filter((n) => n.status === 'ISOLATED');
-  const offlineDepots = depots.filter((d) => !d.online);
   const activeOrders = orders.filter((o) => o.status === 'IN_TRANSIT' || o.status === 'REROUTED');
-  const blockedOrders = orders.filter((o) => o.status === 'BLOCKED');
-  const stormForecast = forecastIncomingCorridorHazards(
-    state.nodes,
-    edges,
-    state.weatherCells,
-    15
-  ).slice(0, 4);
-
-  const headline =
-    blockedOrders.length > 0
-      ? `ALERT: ${blockedOrders.length} Relief Order(s) Impeded — ${metrics.fulfillmentRatePct}% Overall Fulfillment`
-      : metrics.fulfillmentRatePct >= 85
-        ? `NOMINAL RELIEF OPS: ${metrics.fulfillmentRatePct}% Fulfillment Achieved Across ${hubs.length} Hubs`
-        : `ACTIVE SWARM COORDINATION: ${metrics.activeConvoys} Convoys En Route (${metrics.fulfillmentRatePct}% Fulfilled)`;
-
-  const topHub = criticalHubs[0];
-  const topNeedEntry = topHub
-    ? (Object.entries(topHub.needs) as [SupplyType, number][])
-        .filter(([, q]) => q > 0)
-        .sort((a, b) => b[1] - a[1])[0]
-    : undefined;
 
   let summary = `Mission ${state.scenarioName} at ${state.simTimeLabel}. `;
   summary += `${metrics.totalUnitsDelivered} of ${metrics.totalUnitsNeeded} relief units delivered (${metrics.populationServed.toLocaleString()}/${metrics.totalPopulation.toLocaleString()} citizens covered). `;
   summary += `${activeOrders.length} active missions underway with ${metrics.avgDeliveryEtaMin}m average ETA and ${metrics.reroutesExecuted} dynamic hazard reroutes executed. `;
 
-  if (question && question.trim().length > 0) {
-    const q = question.toLowerCase();
-    if (q.includes('route') || q.includes('road') || q.includes('weather') || q.includes('flood')) {
-      summary += `Route Integrity is ${metrics.safeRouteIntegrityPct}% (${blockedCorridors.length} blocked, ${metrics.cautionEdges} caution segments). `;
-    } else if (q.includes('supply') || q.includes('stock') || q.includes('depot') || q.includes('shortage')) {
-      const onlineCount = depots.filter((d) => d.online).length;
-      summary += `${onlineCount}/${depots.length} regional depots online. `;
-    } else if (q.includes('vehicle') || q.includes('fleet') || q.includes('uav') || q.includes('truck')) {
-      const uavs = vehicles.filter((v) => v.canFly).length;
-      summary += `Fleet telemetry: ${metrics.activeConvoys} en route, ${metrics.idleVehicles} standby (${uavs} cargo UAVs available for air-corridor bypass). `;
-    }
+  if (!question || question.trim().length === 0) return summary;
+  const q = question.toLowerCase();
+  if (q.includes('route') || q.includes('road') || q.includes('weather') || q.includes('flood')) {
+    return `${summary}Route Integrity is ${metrics.safeRouteIntegrityPct}% (${blockedCorridors.length} blocked, ${metrics.cautionEdges} caution segments). `;
   }
+  if (q.includes('supply') || q.includes('stock') || q.includes('depot') || q.includes('shortage')) {
+    const onlineCount = depots.filter((d) => d.online).length;
+    return `${summary}${onlineCount}/${depots.length} regional depots online. `;
+  }
+  if (q.includes('vehicle') || q.includes('fleet') || q.includes('uav') || q.includes('truck')) {
+    const uavs = vehicles.filter((v) => v.canFly).length;
+    return `${summary}Fleet telemetry: ${metrics.activeConvoys} en route, ${metrics.idleVehicles} standby (${uavs} cargo UAVs available for air-corridor bypass). `;
+  }
+  return summary;
+}
 
-  const onlineDepot = depots.find((d) => d.online);
-  const standbyUav = vehicles.find((v) => v.canFly && v.status === 'IDLE');
-  const routeComp =
-    topHub && onlineDepot
-      ? computeRouteComparison(
-          state.nodes,
-          edges,
-          vehicles,
-          onlineDepot.nodeId,
-          topHub.nodeId,
-          standbyUav?.id
-        )
-      : null;
-
+function buildBriefingRisks(
+  state: SimulationState,
+  stormForecast: CorridorForecastHazard[],
+  topHub: SimulationState['hubs'][number] | undefined,
+  topNeedEntry: [SupplyType, number] | undefined
+): string[] {
+  const blockedCorridors = state.edges.filter((e) => e.status === 'BLOCKED');
+  const isolatedNodes = state.nodes.filter((n) => n.status === 'ISOLATED');
+  const offlineDepots = state.depots.filter((d) => !d.online);
   const risks: string[] = [];
+
   if (topHub && topNeedEntry) {
     risks.push(
       `${topHub.name} has ${topHub.depletionHoursLeft}h reserve remaining; highest deficit is ${topNeedEntry[1]} ${SUPPLY_META[topNeedEntry[0]].unit} of ${SUPPLY_META[topNeedEntry[0]].label}.`
@@ -110,6 +79,29 @@ export function buildDeterministicBriefing(
   if (risks.length === 0) {
     risks.push('No unmitigated corridor failures detected; weather cells remain continuously tracked by SENTINEL-WX.');
   }
+  return risks;
+}
+
+function buildBriefingRecommendations(
+  state: SimulationState,
+  topHub: SimulationState['hubs'][number] | undefined
+): string[] {
+  const blockedCorridors = state.edges.filter((e) => e.status === 'BLOCKED');
+  const isolatedNodes = state.nodes.filter((n) => n.status === 'ISOLATED');
+  const blockedOrders = state.orders.filter((o) => o.status === 'BLOCKED');
+  const onlineDepot = state.depots.find((d) => d.online);
+  const standbyUav = state.vehicles.find((v) => v.canFly && v.status === 'IDLE');
+  const routeComp =
+    topHub && onlineDepot
+      ? computeRouteComparison(
+          state.nodes,
+          state.edges,
+          state.vehicles,
+          onlineDepot.nodeId,
+          topHub.nodeId,
+          standbyUav?.id
+        )
+      : null;
 
   const recommendations: string[] = [];
   if (routeComp && onlineDepot && topHub) {
@@ -144,18 +136,58 @@ export function buildDeterministicBriefing(
   recommendations.push(
     'Maintain AUTONOMOUS mode during fast-moving storm fronts so PATHFINDER-NAV executes sub-second mid-transit detours.'
   );
+  return recommendations;
+}
+
+/**
+ * Generates a deterministic tactical situation briefing when AI synthesis is unavailable
+ * or bypassed in offline/test mode.
+ */
+export function buildDeterministicBriefing(
+  state: SimulationState,
+  question?: string
+): BriefingResponse {
+  const { metrics, hubs, edges, orders } = state;
+  const criticalHubs = hubs
+    .filter((h) => Object.values(h.needs).some((v) => v > 0))
+    .sort((a, b) => a.depletionHoursLeft - b.depletionHoursLeft);
+  const blockedOrders = orders.filter((o) => o.status === 'BLOCKED');
+  const stormForecast = forecastIncomingCorridorHazards(
+    state.nodes,
+    edges,
+    state.weatherCells,
+    15
+  ).slice(0, 4);
+
+  const headline =
+    blockedOrders.length > 0
+      ? `ALERT: ${blockedOrders.length} Relief Order(s) Impeded — ${metrics.fulfillmentRatePct}% Overall Fulfillment`
+      : metrics.fulfillmentRatePct >= 85
+        ? `NOMINAL RELIEF OPS: ${metrics.fulfillmentRatePct}% Fulfillment Achieved Across ${hubs.length} Hubs`
+        : `ACTIVE SWARM COORDINATION: ${metrics.activeConvoys} Convoys En Route (${metrics.fulfillmentRatePct}% Fulfilled)`;
+
+  const topHub = criticalHubs[0];
+  const topNeedEntry = topHub
+    ? (Object.entries(topHub.needs) as [SupplyType, number][])
+        .filter(([, q]) => q > 0)
+        .sort((a, b) => b[1] - a[1])[0]
+    : undefined;
 
   return {
     mode: 'SWARM_SYNTHESIS',
     generatedAt: state.simTimeLabel,
     headline,
-    summary,
-    risks,
-    recommendations,
+    summary: buildBriefingSummary(state, question),
+    risks: buildBriefingRisks(state, stormForecast, topHub, topNeedEntry),
+    recommendations: buildBriefingRecommendations(state, topHub),
     stormForecast,
   };
 }
 
+/**
+ * Generates a tactical swarm briefing via Gemini 2.5 Flash, falling back deterministically
+ * if no key is configured or the circuit breaker trips.
+ */
 export async function generateBriefing(
   state: SimulationState,
   question?: string,

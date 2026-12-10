@@ -26,6 +26,7 @@ function buildSyntheticHourlyForecast(): HourlyForecastPoint[] {
   });
 }
 
+/** Builds synthetic storm telemetry and hourly trajectory forecast for offline/fallback operation. */
 export function buildSyntheticWeather(anchor: GeoAnchor): LiveWeatherTelemetry {
   return {
     source: 'SYNTHETIC_MODEL',
@@ -43,6 +44,7 @@ export function buildSyntheticWeather(anchor: GeoAnchor): LiveWeatherTelemetry {
   };
 }
 
+/** Fetches live atmospheric conditions and hourly forecast from Open-Meteo with circuit-breaker fallback. */
 export async function fetchOpenMeteoWeather(anchor: GeoAnchor): Promise<LiveWeatherTelemetry> {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${anchor.lat}&longitude=${anchor.lng}` +

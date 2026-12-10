@@ -21,6 +21,7 @@ const AuthSchema = z.object({
   fullName: z.string().min(2, 'Enter your commander name').optional(),
 });
 
+/** Commander sign-in, registration, and admin-issued secret demo code portal page. */
 export const AuthPage: React.FC<{ mode: 'login' | 'register' }> = ({ mode }) => {
   const { user, loading, loginWithEmail, registerWithEmail, loginWithDemoCode, supabaseEnabled } =
     useAuth();

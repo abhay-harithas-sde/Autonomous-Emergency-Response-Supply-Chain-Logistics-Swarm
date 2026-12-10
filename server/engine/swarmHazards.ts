@@ -1,7 +1,9 @@
 import type {
   IndiaGovTelemetry,
   LiveSatelliteTelemetry,
+  LiveWeatherTelemetry,
   MapNode,
+  ReliefHub,
   RoadEdge,
   WeatherCell,
 } from '../../shared/types';
@@ -162,22 +164,20 @@ export function forecastIncomingCorridorHazards(
         const px = Math.max(50, Math.min(950, cell.x + cell.vx * dt));
         const py = Math.max(50, Math.min(590, cell.y + cell.vy * dt));
         const dist = pointToSegmentDist(px, py, n1.x, n1.y, n2.x, n2.y);
-        if (dist <= cell.radius * 1.15) {
-          const proximity = Math.max(0, 1 - dist / (cell.radius * 1.15));
-          const impact = proximity * (cell.severity / 5) * (0.45 + edge.floodRisk * 0.75);
-          if (impact >= 0.18 && (edge.status === 'OPEN' || impact >= 0.42)) {
-            firstHit = {
-              edgeId: edge.id,
-              from: edge.from,
-              to: edge.to,
-              etaTicks: dt,
-              projectedStatus: impact >= 0.42 ? 'BLOCKED' : 'CAUTION',
-              hazardName: cell.name,
-              projectedImpact: Number(impact.toFixed(2)),
-            };
-            break;
-          }
-        }
+        if (dist > cell.radius * 1.15) continue;
+        const proximity = Math.max(0, 1 - dist / (cell.radius * 1.15));
+        const impact = proximity * (cell.severity / 5) * (0.45 + edge.floodRisk * 0.75);
+        if (impact < 0.18 || (edge.status !== 'OPEN' && impact < 0.42)) continue;
+        firstHit = {
+          edgeId: edge.id,
+          from: edge.from,
+          to: edge.to,
+          etaTicks: dt,
+          projectedStatus: impact >= 0.42 ? 'BLOCKED' : 'CAUTION',
+          hazardName: cell.name,
+          projectedImpact: Number(impact.toFixed(2)),
+        };
+        break;
       }
     }
     if (firstHit) atRisk.push(firstHit);
@@ -228,5 +228,74 @@ export function fuseExternalHazardsIntoCorridors(
       : severeCap
         ? `${severeCap.disasterType} [${severeCap.severity}]`
         : null,
+  };
+}
+
+/**
+ * Calibrates the lead simulated storm cell against live atmospheric wind gusts and rainfall.
+ */
+export function calibrateWeatherCellFromLive(
+  weatherCells: WeatherCell[],
+  telemetry: LiveWeatherTelemetry
+): void {
+  if (telemetry.source !== 'OPEN_METEO_API' || weatherCells.length === 0) return;
+  const lead = weatherCells[0];
+  lead.windKmh = Math.max(lead.windKmh, Math.round(telemetry.windGustsKmh));
+  if (telemetry.precipitationMm > 5) {
+    lead.rainfallMmHr = Math.max(lead.rainfallMmHr, Math.round(telemetry.precipitationMm * 10));
+  }
+}
+
+/**
+ * Advances hub reserve depletion countdowns and returns hubs newly escalated to CRITICAL.
+ */
+export function stepHubDepletionAndEscalate(
+  hubs: ReliefHub[]
+): { hub: ReliefHub; remainingNeed: number }[] {
+  const escalated: { hub: ReliefHub; remainingNeed: number }[] = [];
+  for (const hub of hubs) {
+    const remainingNeed = Object.values(hub.needs).reduce((a, b) => a + b, 0);
+    if (remainingNeed <= 0) continue;
+    hub.depletionHoursLeft = Math.max(
+      0.2,
+      Math.round((hub.depletionHoursLeft - 0.033) * 10) / 10
+    );
+    if (hub.depletionHoursLeft <= 2.0 && hub.priority !== 'CRITICAL') {
+      hub.priority = 'CRITICAL';
+      escalated.push({ hub, remainingNeed });
+    }
+  }
+  return escalated;
+}
+
+/** Formats concise telemetry log entries for atmospheric, satellite, and India SACHET feeds. */
+export function formatExternalFeedAnnouncement(
+  kind: 'WEATHER' | 'SATELLITE' | 'SACHET',
+  payload: LiveWeatherTelemetry | LiveSatelliteTelemetry | IndiaGovTelemetry
+): { severity: 'info' | 'warning'; title: string; detail: string } | null {
+  if (kind === 'WEATHER') {
+    const t = payload as LiveWeatherTelemetry;
+    const isLive = t.source === 'OPEN_METEO_API';
+    return {
+      severity: isLive ? 'info' : 'warning',
+      title: `Live Atmospheric Sync (${isLive ? 'Live Feed' : 'Model'})`,
+      detail: `${t.regionLabel} [${t.lat}°N, ${t.lng}°E]: ${t.weatherLabel}, ${t.temperatureC}°C, wind ${t.windSpeedKmh} km/h (gusts ${t.windGustsKmh} km/h), precip ${t.precipitationMm} mm.`,
+    };
+  }
+  if (kind === 'SATELLITE') {
+    const s = payload as LiveSatelliteTelemetry;
+    return {
+      severity: s.uplinkStatus === 'CONNECTED' ? 'info' : 'warning',
+      title: `Orbital Satellite Telemetry (${s.uplinkStatus})`,
+      detail: `${s.passLabel}: Cloud ${s.cloudCoverPct}%, UAV visibility ${s.uavVisibilityKm} km, ${s.activeGlobalEvents} global active events, ${s.nearbySeismicCount} regional seismic sensors.`,
+    };
+  }
+  const gov = payload as IndiaGovTelemetry;
+  if (gov.alerts.length === 0) return null;
+  const top = gov.alerts[0];
+  return {
+    severity: gov.sachetSource === 'NDMA_SACHET_LIVE' ? 'info' : 'warning',
+    title: `India Govt SACHET CAP (${gov.sachetSource === 'NDMA_SACHET_LIVE' ? 'LIVE' : 'STANDBY'})`,
+    detail: `${top.disasterType} [${top.severity}] — ${top.areaDescription}: ${top.warningMessage.slice(0, 140)}`,
   };
 }

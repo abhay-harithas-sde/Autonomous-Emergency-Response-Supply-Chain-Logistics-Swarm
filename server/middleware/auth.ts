@@ -15,6 +15,7 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
+/** Express middleware verifying Bearer or query token against demo tokens or Supabase JWT. */
 export async function attachCommanderUser(
   req: AuthenticatedRequest,
   res: Response,
@@ -110,6 +111,7 @@ export async function attachCommanderUser(
   }
 }
 
+/** Middleware restricting access to authenticated Supabase Admin or Supreme Commander ranks. */
 export function requireAdminRank(
   req: AuthenticatedRequest,
   res: Response,

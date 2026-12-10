@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { SimulationState, SUPPLY_META } from '@shared/types';
+import { SimulationState } from '@shared/types';
 import { xyToLatLng } from '@shared/scenarios';
 import {
   Crosshair,
@@ -14,7 +14,12 @@ import {
   Satellite,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import { applyLeafletBaseLayers, type TileStyle } from './leafletLayers';
+import {
+  applyLeafletBaseLayers,
+  renderLeafletTacticalEntities,
+  type DeviceGnssFix,
+  type TileStyle,
+} from './leafletLayers';
 import { GoogleMapsEmbedFrame } from './GoogleMapsEmbedFrame';
 
 interface LeafletGeoMapProps {
@@ -24,6 +29,7 @@ interface LeafletGeoMapProps {
   onToggleEdge: (edgeId: string) => void;
 }
 
+/** Live Leaflet GIS map with Bhuvan satellite/OSM layers, radar overlays, and GNSS vehicle pins. */
 export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
   state,
   focusedVehicleId,
@@ -44,9 +50,7 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
   const initialAnchorRef = useRef(state.geoAnchor);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showBhuvanRoads, setShowBhuvanRoads] = useState(false);
-  const [deviceFix, setDeviceFix] = useState<{ lat: number; lng: number; accuracyM: number } | null>(
-    null
-  );
+  const [deviceFix, setDeviceFix] = useState<DeviceGnssFix | null>(null);
   const [locating, setLocating] = useState(false);
   const [showGoogleEmbed, setShowGoogleEmbed] = useState(false);
 
@@ -136,194 +140,7 @@ export const LeafletGeoMap: React.FC<LeafletGeoMapProps> = ({
   useEffect(() => {
     const group = layerGroupRef.current;
     if (!group) return;
-    group.clearLayers();
-
-    const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
-    const depotByNode = new Map(state.depots.map((d) => [d.nodeId, d]));
-    const hubByNode = new Map(state.hubs.map((h) => [h.nodeId, h]));
-
-    const activeEdges = new Set<string>();
-    for (const v of state.vehicles) {
-      if (v.status !== 'EN_ROUTE') continue;
-      if (focusedVehicleId && v.id !== focusedVehicleId) continue;
-      for (const eid of v.routeEdgeIds.slice(v.routeIndex)) activeEdges.add(eid);
-    }
-
-    // 1. Weather Hazard Circles
-    for (const cell of state.weatherCells) {
-      if (!cell.active) continue;
-      const [lat, lng] = xyToLatLng(cell.x, cell.y, state.geoAnchor);
-      const metersPerPx = (state.geoAnchor.latSpan * 111320) / 640;
-      const color =
-        cell.type === 'LANDSLIDE_ZONE' || cell.type === 'AFTERSHOCK_ZONE'
-          ? '#fb923c'
-          : cell.type === 'CYCLONE_CELL'
-            ? '#e879f9'
-            : '#38bdf8';
-
-      L.circle([lat, lng], {
-        radius: cell.radius * metersPerPx,
-        color,
-        weight: 1.5,
-        dashArray: '6 6',
-        fillColor: color,
-        fillOpacity: 0.18,
-      })
-        .bindTooltip(`${cell.name}: ${cell.rainfallMmHr}mm/h • ${cell.windKmh}km/h`)
-        .addTo(group);
-    }
-
-    // 1b. Live Satellite & Seismic Orbital Sensor Alerts
-    for (const satEv of state.satelliteTelemetry?.events ?? []) {
-      if (satEv.distanceKm > 1500) continue;
-      L.circleMarker([satEv.lat, satEv.lng], {
-        radius: 7,
-        color: '#f59e0b',
-        weight: 2,
-        fillColor: '#f59e0b',
-        fillOpacity: 0.45,
-      })
-        .bindTooltip(`${satEv.category}: ${satEv.title} (${satEv.distanceKm} km away)`)
-        .addTo(group);
-    }
-
-    // 1c. Live Browser GNSS / NavIC Device Fix
-    if (deviceFix) {
-      L.circle([deviceFix.lat, deviceFix.lng], {
-        radius: Math.max(120, Math.min(2500, deviceFix.accuracyM)),
-        color: '#38bdf8',
-        weight: 1.5,
-        fillColor: '#38bdf8',
-        fillOpacity: 0.14,
-      }).addTo(group);
-      L.circleMarker([deviceFix.lat, deviceFix.lng], {
-        radius: 6,
-        color: '#ffffff',
-        weight: 2,
-        fillColor: '#0284c7',
-        fillOpacity: 1,
-      })
-        .bindTooltip(`Commander GNSS Fix (±${Math.round(deviceFix.accuracyM)}m)`)
-        .addTo(group);
-    }
-
-    // 2. Road & Air Corridors
-    for (const edge of state.edges) {
-      const n1 = nodeMap.get(edge.from);
-      const n2 = nodeMap.get(edge.to);
-      if (!n1 || !n2) continue;
-
-      const p1 = xyToLatLng(n1.x, n1.y, state.geoAnchor);
-      const p2 = xyToLatLng(n2.x, n2.y, state.geoAnchor);
-      const isRoute = activeEdges.has(edge.id);
-
-      let color = '#64748b';
-      let weight = 3;
-      let dashArray: string | undefined = undefined;
-      let opacity = 0.75;
-
-      if (edge.roadType === 'AIR_CORRIDOR') {
-        color = isRoute ? '#38bdf8' : '#0284c7';
-        weight = isRoute ? 3 : 1.5;
-        dashArray = '5 6';
-        opacity = isRoute ? 0.95 : 0.4;
-      } else if (edge.status === 'BLOCKED') {
-        color = '#ef4444';
-        weight = 3.5;
-        dashArray = '6 5';
-        opacity = 0.9;
-      } else if (edge.status === 'CAUTION') {
-        color = '#f59e0b';
-        weight = 3.5;
-      } else if (isRoute) {
-        color = '#22d3ee';
-        weight = 4.5;
-        opacity = 0.95;
-      }
-
-      const line = L.polyline([p1, p2], { color, weight, dashArray, opacity });
-      line.bindTooltip(
-        `${edge.id} (${edge.roadType}): ${edge.status}${
-          edge.hazardReason ? ` — ${edge.hazardReason}` : ''
-        } • Click to toggle`
-      );
-      if (edge.roadType !== 'AIR_CORRIDOR') {
-        line.on('click', () => onToggleEdge(edge.id));
-      }
-      line.addTo(group);
-    }
-
-    // 3. Nodes (Depots & Relief Hubs)
-    for (const node of state.nodes) {
-      const [lat, lng] = xyToLatLng(node.x, node.y, state.geoAnchor);
-      const depot = depotByNode.get(node.id);
-      const hub = hubByNode.get(node.id);
-
-      if (depot) {
-        L.circleMarker([lat, lng], {
-          radius: 8,
-          color: depot.online ? '#2dd4bf' : '#ef4444',
-          weight: 2.5,
-          fillColor: '#0f172a',
-          fillOpacity: 0.95,
-        })
-          .bindTooltip(`${depot.name} (${depot.online ? 'ONLINE' : 'OFFLINE'})`)
-          .addTo(group);
-      } else if (hub) {
-        const rem = Object.values(hub.needs).reduce((a, b) => a + b, 0);
-        const color =
-          rem === 0 ? '#10b981' : hub.priority === 'CRITICAL' ? '#f43f5e' : '#f59e0b';
-        L.circleMarker([lat, lng], {
-          radius: 8.5,
-          color,
-          weight: 2.5,
-          fillColor: '#020617',
-          fillOpacity: 0.95,
-        })
-          .bindTooltip(`${hub.name} • ${rem} units needed • ${hub.depletionHoursLeft}h reserve`)
-          .addTo(group);
-      } else {
-        L.circleMarker([lat, lng], {
-          radius: 4,
-          color: node.status === 'ISOLATED' ? '#ef4444' : '#64748b',
-          weight: 1.5,
-          fillColor: '#1e293b',
-          fillOpacity: 0.9,
-        }).addTo(group);
-      }
-    }
-
-    // 4. Live Vehicles
-    for (const v of state.vehicles) {
-      const [lat, lng] = xyToLatLng(v.x, v.y, state.geoAnchor);
-      const isFocused = focusedVehicleId === v.id;
-      const color =
-        v.type === 'CARGO_UAV'
-          ? '#38bdf8'
-          : v.type === 'AMPHIBIOUS_CRAFT'
-            ? '#2dd4bf'
-            : v.type === 'REEFER_VAN'
-              ? '#a78bfa'
-              : '#facc15';
-
-      const marker = L.circleMarker([lat, lng], {
-        radius: isFocused ? 9 : 6.5,
-        color: isFocused ? '#ffffff' : color,
-        weight: isFocused ? 3 : 2,
-        fillColor: color,
-        fillOpacity: 0.9,
-      });
-      const cargoStr =
-        v.cargo.length > 0
-          ? ` | ${v.cargo.map((c) => `${c.quantity} ${SUPPLY_META[c.supply].short}`).join(', ')}`
-          : '';
-      marker.bindTooltip(`${v.callsign} (${v.status})${cargoStr}`, {
-        permanent: v.status === 'EN_ROUTE' || isFocused,
-        direction: 'top',
-        offset: [0, -8],
-      });
-      marker.addTo(group);
-    }
+    renderLeafletTacticalEntities(group, state, focusedVehicleId, deviceFix, onToggleEdge);
   }, [state, focusedVehicleId, onToggleEdge, deviceFix]);
 
   const handleCaptureDeviceFix = () => {

@@ -90,6 +90,7 @@ function computeGeostationaryLookAngles(
   return { elevationDeg, azimuthDeg };
 }
 
+/** Computes orbital elevation/azimuth look-angles and receiver PDOP across NavIC IRNSS satellites. */
 export function computeNavicConstellationStatus(anchor: GeoAnchor): NavicConstellationStatus {
   const inPrimaryIndia =
     anchor.lat >= -30 && anchor.lat <= 50 && anchor.lng >= 30 && anchor.lng <= 130;
@@ -138,6 +139,7 @@ export function computeNavicConstellationStatus(anchor: GeoAnchor): NavicConstel
   };
 }
 
+/** Builds fallback NDMA SACHET alert payload aligned with Bhuvan WMS endpoints. */
 export function buildFallbackIndiaGovTelemetry(anchor: GeoAnchor): IndiaGovTelemetry {
   return {
     bhuvanWmsUrl: BHUVAN_WMS_ENDPOINT,
@@ -172,6 +174,7 @@ interface RawSachetItem {
   effective_end_time?: string;
 }
 
+/** Fetches live India NDMA SACHET CAP disaster alerts prioritized for the active theater. */
 export async function fetchNdmaSachetAlerts(anchor: GeoAnchor): Promise<IndiaGovTelemetry> {
   if (process.env.VITEST === 'true') {
     return buildFallbackIndiaGovTelemetry(anchor);
@@ -238,10 +241,12 @@ export async function fetchNdmaSachetAlerts(anchor: GeoAnchor): Promise<IndiaGov
   }
 }
 
+/** Builds an interactive Google Maps satellite theater link centered on the scenario anchor. */
 export function buildGoogleMapsTheaterUrl(anchor: GeoAnchor): string {
   return `https://www.google.com/maps/@?api=1&map_action=map&center=${anchor.lat},${anchor.lng}&zoom=${anchor.zoom}&basemap=satellite`;
 }
 
+/** Builds a turn-by-turn Google Maps driving directions URL between two graph nodes. */
 export function buildGoogleMapsDirectionsUrl(
   fromNode: MapNode,
   toNode: MapNode,
@@ -288,6 +293,7 @@ export interface EnhancedRouteGeometry extends OsrmGeometryResult {
   googleMapsDirUrl: string;
 }
 
+/** Resolves road geometry via Google Routes API or OSRM with TTL caching and Euclidean fallback. */
 export async function fetchUnifiedRoadGeometry(
   fromNode: MapNode,
   toNode: MapNode,
@@ -383,6 +389,7 @@ function escapeXml(str: string): string {
     .replaceAll("'", '&apos;');
 }
 
+/** Exports an IRNSS/NavIC annotated GPX 1.1 route and track document for a corridor. */
 export function buildNavicGpxCorridor(
   fromNode: MapNode,
   toNode: MapNode,

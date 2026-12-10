@@ -35,7 +35,12 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
       '@typescript-eslint/no-explicit-any': 'error',
-      'max-lines': ['error', { max: 500, skipBlankLines: true, skipComments: true }],
+      'max-lines': ['error', { max: 460, skipBlankLines: true, skipComments: true }],
+      'max-depth': ['error', 4],
+      'eqeqeq': ['error', 'always'],
+      'prefer-const': 'error',
+      'object-shorthand': 'error',
+      'no-else-return': ['error', { allowElseIf: false }],
     },
   },
   {

@@ -22,6 +22,7 @@ interface TacticalMapProps {
   onDemandSpikeHub: (hubId: string) => void;
 }
 
+/** Interactive tactical topology canvas rendering road edges, hazard cells, hubs, depots, and convoys. */
 export const TacticalMap: React.FC<TacticalMapProps> = ({
   state,
   focusedVehicleId,

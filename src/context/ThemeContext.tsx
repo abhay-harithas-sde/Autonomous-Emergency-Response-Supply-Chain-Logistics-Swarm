@@ -19,6 +19,7 @@ function applyThemeToDocument(mode: ThemeMode): void {
   root.setAttribute('data-theme', mode);
 }
 
+/** Theme context provider persisting and applying dark/light CSS classes across the document. */
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     if (typeof window === 'undefined') return 'dark';
@@ -46,6 +47,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 };
 
+/** React hook providing active UI color theme state ('dark' | 'light') and theme toggle controls. */
 export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error('useTheme must be used inside ThemeProvider');

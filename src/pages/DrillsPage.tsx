@@ -49,6 +49,7 @@ interface RecoveryPlan {
   }[];
 }
 
+/** Tactical readiness drills, commander grading workbench, and multi-day recovery planner page. */
 export const DrillsPage: React.FC = () => {
   const { apiFetch } = useAuth();
 

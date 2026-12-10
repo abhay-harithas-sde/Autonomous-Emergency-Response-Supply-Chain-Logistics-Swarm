@@ -11,6 +11,7 @@ export interface ServiceResilienceStatus {
   cooldownUntil?: number;
 }
 
+/** Finite-state circuit breaker with exponential backoff retries for external API integrations. */
 export class CircuitBreaker {
   private state: CircuitState = 'CLOSED';
   private failureCount = 0;

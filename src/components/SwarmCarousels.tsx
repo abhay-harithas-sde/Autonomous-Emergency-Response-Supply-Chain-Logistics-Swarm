@@ -36,6 +36,7 @@ interface SwarmBottomCarouselsProps {
   onDemandSpikeHub: (hubId: string) => void;
 }
 
+/** Interactive bottom dock carousels cycling through live fleet units, relief hubs, and agent telemetry. */
 export const SwarmBottomCarousels: React.FC<SwarmBottomCarouselsProps> = ({
   state,
   focusedVehicleId,
@@ -334,6 +335,7 @@ interface TheaterCarouselModalProps {
   onClose: () => void;
 }
 
+/** Modal scenario selector carousel for switching active disaster theater simulations. */
 export const TheaterCarouselModal: React.FC<TheaterCarouselModalProps> = ({
   currentScenarioId,
   onSelectScenario,

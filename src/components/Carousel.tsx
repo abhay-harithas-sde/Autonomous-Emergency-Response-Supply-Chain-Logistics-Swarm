@@ -11,6 +11,7 @@ interface CarouselProps<T> {
   className?: string;
 }
 
+/** Responsive horizontal card carousel with optional auto-play and manual stepping controls. */
 export function Carousel<T>({
   items,
   renderItem,

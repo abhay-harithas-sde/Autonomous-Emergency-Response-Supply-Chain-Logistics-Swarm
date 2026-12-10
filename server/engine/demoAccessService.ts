@@ -46,11 +46,13 @@ function getSigningSecret(): string {
   );
 }
 
+/** Returns the canonical uppercase SHA-256 hex digest of a secret access code. */
 export function hashSecretCode(secretCode: string): string {
   const normalized = secretCode.trim().toUpperCase();
   return crypto.createHash('sha256').update(normalized).digest('hex');
 }
 
+/** Generates a high-entropy formatted demo access code (PW-XXXX-XXXX-XXXX). */
 export function generatePlainSecretCode(): string {
   const group = (len: number) =>
     Array.from({ length: len }, () => CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)]).join(
@@ -59,6 +61,7 @@ export function generatePlainSecretCode(): string {
   return `PW-${group(4)}-${group(4)}-${group(4)}`;
 }
 
+/** Signs an HMAC-SHA256 demo commander session token. */
 export function signDemoToken(payload: DemoTokenPayload): string {
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
@@ -68,6 +71,7 @@ export function signDemoToken(payload: DemoTokenPayload): string {
   return `${DEMO_TOKEN_PREFIX}${encoded}.${sig}`;
 }
 
+/** Verifies signature timing-safely and checks expiry of a demo commander session token. */
 export function verifyDemoToken(token: string): DemoTokenPayload | null {
   if (!token.startsWith(DEMO_TOKEN_PREFIX)) return null;
   const rest = token.slice(DEMO_TOKEN_PREFIX.length);
@@ -122,6 +126,7 @@ function normalizeRank(raw: unknown): CommanderRank {
   return 'FIELD_OFFICER';
 }
 
+/** Manages admin-issued secret demo commander access codes across Supabase and in-memory fallback. */
 export class DemoAccessCodeService {
   private memoryCodes: StoredMemoryCode[] = [];
 

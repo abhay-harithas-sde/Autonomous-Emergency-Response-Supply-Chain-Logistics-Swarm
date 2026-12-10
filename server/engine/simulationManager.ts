@@ -14,6 +14,7 @@ const ACTIVE_TICK_WINDOW_MS = 5 * 60 * 1000; // advance ticks if accessed within
 const REALTIME_TELEMETRY_REFRESH_MS = 60 * 1000; // auto-refresh live weather + satellite feeds every 60s
 const MAX_CONCURRENT_SESSIONS = 40;
 
+/** Manages per-user and shared simulation engine sessions, live telemetry refreshes, and checkpoints. */
 export class SimulationManager {
   private store: SimulationStore;
   private defaultEngine = new SwarmSimulationEngine('coastal-cyclone');

@@ -6,6 +6,7 @@ interface ErrorBoundaryState {
   message: string;
 }
 
+/** Top-level React error boundary providing graceful fault recovery for the tactical dashboard. */
 export class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState

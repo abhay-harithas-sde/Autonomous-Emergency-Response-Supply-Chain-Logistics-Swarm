@@ -13,6 +13,7 @@ interface ToastStackProps {
   onDismiss: (id: string) => void;
 }
 
+/** Non-intrusive notification stack announcing mission dispatches, syncs, and operator events. */
 export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => {
   return (
     <div

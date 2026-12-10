@@ -93,6 +93,7 @@ async function callGeminiStructured<T>(
   }
 }
 
+/** Generates structured JSON tactical SITREP via Gemini 2.5 Flash with 30s response caching. */
 export async function generateGeminiBriefingJson(
   state: SimulationState,
   question?: string,
@@ -179,6 +180,7 @@ export async function generateGeminiBriefingJson(
   return out;
 }
 
+/** Generates a disaster logistics decision drill prompt calibrated to the active theater. */
 export async function generateCrisisDrillContent(
   state: SimulationState,
   difficulty: 'Standard' | 'Severe' | 'Catastrophic',
@@ -229,33 +231,8 @@ export async function generateCrisisDrillContent(
   };
 }
 
-export async function evaluateCrisisDrillAnswer(
-  input: {
-    title: string;
-    dilemmaPrompt: string;
-    expectedPoints: string[];
-    userResponse: string;
-  },
-  customApiKey?: string
-) {
-  const prompt = [
-    'Evaluate the emergency logistics commander response using CoT Evidence-First calibration.',
-    'Step 1: Populate evidence_cited first by quoting or referencing concrete operational details present or absent in the Commander Response before assigning numeric scores.',
-    'Step 2: Score each dimension independently (0-10): Triage Accuracy 40%, Modal/Cold-Chain Matching 25%, Hazard Routing 25%, Clarity 10%.',
-    'Anchor Tiers: Exceptional (9.0-10.0) = explicit triage ordering + correct cold-chain UAV/amphibious matching + concrete detour/contingency; Strong (7.0-8.9) = solid multi-modal dispatch with minor detail gaps; Adequate (5.0-6.9) = partial triage or routing plan missing critical asset constraints; Needs Improvement (<5.0) = unsafe or ungrounded plan.',
-    `Drill: ${input.title}`,
-    `Dilemma: ${input.dilemmaPrompt}`,
-    `Expected Points: ${JSON.stringify(input.expectedPoints)}`,
-    `Commander Response: ${input.userResponse}`,
-    'Required JSON: { "evidence_cited": string[], "dimension_scores": { "triage": number, "modal_matching": number, "hazard_routing": number, "clarity": number }, "score": number (0-10), "result": "Exceptional"|"Strong"|"Adequate"|"Needs Improvement", "correct_points": string[], "missing_points": string[], "feedback": string, "improved_answer": string, "follow_up_question": string }',
-  ].join('\n');
-
-  const aiOut = await callGeminiStructured(prompt, GeminiDrillEvalJsonSchema, customApiKey, 0.1);
-  if (aiOut) {
-    return { source: 'GEMINI_AI' as const, ...aiOut };
-  }
-
-  const lower = input.userResponse.toLowerCase();
+function scoreDrillDeterministically(userResponse: string) {
+  const lower = userResponse.toLowerCase();
   const evidence: string[] = [];
   const hits: string[] = [];
   const misses: string[] = [];
@@ -291,7 +268,7 @@ export async function evaluateCrisisDrillAnswer(
   const triageDim = hasColdTriage ? (hasContingency ? 9.5 : 8.8) : hits.length >= 1 ? 4.8 : 3.5;
   const modalDim = hasUav ? (hasBypass ? 9.5 : 8.5) : hits.length >= 1 ? 3.8 : 3.5;
   const routeDim = hasBypass ? (hasContingency ? 9.4 : 8.5) : hits.length >= 1 ? 3.5 : 3.0;
-  const wordCount = input.userResponse.trim().split(/\s+/).filter(Boolean).length;
+  const wordCount = userResponse.trim().split(/\s+/).filter(Boolean).length;
   // Conciseness/clarity rewards operational structure without rewarding ungrounded filler length
   const clarityDim = hits.length >= 2 && wordCount >= 8 && wordCount <= 90 ? 9.0 : hits.length >= 1 ? 7.5 : 4.5;
 
@@ -330,6 +307,33 @@ export async function evaluateCrisisDrillAnswer(
   };
 }
 
+/** Evaluates a commander crisis drill answer using CoT evidence-first Gemini grading with deterministic fallback. */
+export async function evaluateCrisisDrillAnswer(
+  input: {
+    title: string;
+    dilemmaPrompt: string;
+    expectedPoints: string[];
+    userResponse: string;
+  },
+  customApiKey?: string
+) {
+  const prompt = [
+    'Evaluate the emergency logistics commander response using CoT Evidence-First calibration.',
+    'Step 1: Populate evidence_cited first by quoting or referencing concrete operational details present or absent in the Commander Response before assigning numeric scores.',
+    'Step 2: Score each dimension independently (0-10): Triage Accuracy 40%, Modal/Cold-Chain Matching 25%, Hazard Routing 25%, Clarity 10%.',
+    'Anchor Tiers: Exceptional (9.0-10.0) = explicit triage ordering + correct cold-chain UAV/amphibious matching + concrete detour/contingency; Strong (7.0-8.9) = solid multi-modal dispatch with minor detail gaps; Adequate (5.0-6.9) = partial triage or routing plan missing critical asset constraints; Needs Improvement (<5.0) = unsafe or ungrounded plan.',
+    `Drill: ${input.title}`,
+    `Dilemma: ${input.dilemmaPrompt}`,
+    `Expected Points: ${JSON.stringify(input.expectedPoints)}`,
+    `Commander Response: ${input.userResponse}`,
+    'Required JSON: { "evidence_cited": string[], "dimension_scores": { "triage": number, "modal_matching": number, "hazard_routing": number, "clarity": number }, "score": number (0-10), "result": "Exceptional"|"Strong"|"Adequate"|"Needs Improvement", "correct_points": string[], "missing_points": string[], "feedback": string, "improved_answer": string, "follow_up_question": string }',
+  ].join('\n');
+
+  const aiOut = await callGeminiStructured(prompt, GeminiDrillEvalJsonSchema, customApiKey, 0.1);
+  return aiOut ? { source: 'GEMINI_AI' as const, ...aiOut } : scoreDrillDeterministically(input.userResponse);
+}
+
+/** Generates a multi-day emergency supply chain recovery schedule via Gemini with deterministic fallback. */
 export async function generateRecoveryPlanContent(
   state: SimulationState,
   days: number,

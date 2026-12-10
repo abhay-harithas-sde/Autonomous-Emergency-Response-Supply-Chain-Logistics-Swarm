@@ -8,6 +8,7 @@ interface ReplayBarProps {
   onClose: () => void;
 }
 
+/** Timeline scrubber and playback bar for inspecting recorded historical swarm telemetry frames. */
 export const ReplayBar: React.FC<ReplayBarProps> = ({ onSelectFrame, onClose }) => {
   const { apiFetch } = useAuth();
   const [frames, setFrames] = useState<ReplayFrame[]>([]);

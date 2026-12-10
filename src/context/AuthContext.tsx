@@ -38,6 +38,7 @@ interface AuthContextValue {
 const DEMO_CODE_SESSION_KEY = 'pathweave_demo_code_session';
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+/** Top-level authentication context managing Supabase JWT and admin-issued demo commander sessions. */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -307,6 +308,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 };
 
+/** React hook exposing active commander authentication state, login flows, and authenticated fetch wrapper. */
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');

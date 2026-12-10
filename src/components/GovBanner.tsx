@@ -1,6 +1,7 @@
 import React from 'react';
 import { Landmark, ShieldCheck } from 'lucide-react';
 
+/** Official government-grade classification and audit status banner displayed across views. */
 export const GovBanner: React.FC = () => {
   return (
     <div className="gov-official-bar w-full border-b px-4 lg:px-10 py-1.5 text-[11px] flex flex-wrap items-center justify-between gap-2">

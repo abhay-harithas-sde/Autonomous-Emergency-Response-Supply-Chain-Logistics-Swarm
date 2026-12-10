@@ -24,6 +24,7 @@ function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): nu
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+/** Builds straight-line geodetic geometry and estimated ETA when road routing is unreachable. */
 export function buildEuclideanGeometry(
   fromNode: MapNode,
   toNode: MapNode,
@@ -45,6 +46,7 @@ export function buildEuclideanGeometry(
   };
 }
 
+/** Fetches simplified driving road geometry from public OSRM with circuit-breaker fallback. */
 export async function fetchOsrmRoadGeometry(
   fromNode: MapNode,
   toNode: MapNode,

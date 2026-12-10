@@ -23,6 +23,7 @@ function euclideanHeuristicKm(a: MapNode, b: MapNode): number {
   return Math.hypot(dx, dy) * 0.085;
 }
 
+/** Determines whether a vehicle class can safely traverse an edge given its capabilities and hazard state. */
 export function canVehicleUseEdge(
   edge: RoadEdge,
   vehicle: Pick<Vehicle, 'canFly' | 'canTraverseFlood'>,
@@ -54,6 +55,7 @@ export function canVehicleUseEdge(
   return true;
 }
 
+/** Calculates effective traversal cost, travel minutes, and safety penalty for a road segment. */
 export function computeEdgeWeightAndSafety(
   edge: RoadEdge,
   vehicle: Pick<Vehicle, 'speedKmh' | 'canFly' | 'canTraverseFlood'>,
@@ -91,6 +93,7 @@ export function computeEdgeWeightAndSafety(
   };
 }
 
+/** Runs hazard-aware A* pathfinding between two graph nodes for a given vehicle profile. */
 export function findOptimalRoute(
   startNodeId: string,
   goalNodeId: string,

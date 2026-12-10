@@ -45,6 +45,7 @@ export const SCENARIO_GEO_ANCHORS: Record<ScenarioId, GeoAnchor> = {
   },
 };
 
+/** Converts normalized simulation canvas (x, y) coordinates into geographic [latitude, longitude] coordinates. */
 export function xyToLatLng(x: number, y: number, anchor: GeoAnchor): [number, number] {
   const lat = anchor.lat + (0.5 - y / 640) * anchor.latSpan;
   const lng = anchor.lng + (x / 1000 - 0.5) * anchor.lngSpan;

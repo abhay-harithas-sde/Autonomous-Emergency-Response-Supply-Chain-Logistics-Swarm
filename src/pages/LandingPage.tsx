@@ -20,6 +20,7 @@ import {
   Truck,
 } from 'lucide-react';
 
+/** Public entry landing page showcasing active swarm architecture and secure command authentication gates. */
 export const LandingPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();

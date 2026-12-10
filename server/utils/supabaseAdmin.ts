@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 let cachedAdmin: SupabaseClient | null = null;
 
+/** Checks whether backend Supabase environment credentials are configured. */
 export function isSupabaseConfigured(): boolean {
   return Boolean(
     process.env.SUPABASE_URL?.trim() &&
@@ -9,6 +10,7 @@ export function isSupabaseConfigured(): boolean {
   );
 }
 
+/** Returns a cached backend Supabase client configured without persistent auth sessions. */
 export function getSupabaseAdmin(): SupabaseClient | null {
   if (!isSupabaseConfigured()) return null;
   if (cachedAdmin) return cachedAdmin;
@@ -23,6 +25,7 @@ export function getSupabaseAdmin(): SupabaseClient | null {
   return cachedAdmin;
 }
 
+/** Returns a Supabase client scoped to the service role or caller's RLS-enforced JWT. */
 export function getSupabaseForUser(accessToken?: string): SupabaseClient | null {
   if (!isSupabaseConfigured() || !accessToken) return null;
   const url = process.env.SUPABASE_URL!.trim();

@@ -63,7 +63,84 @@ export function commitOrderDispatch(
 }
 
 /** Runs triage sourcing & A* fleet matching for one pending order. */
-export function processSingleOrder(
+export function createSplitRemainderOrder(
+  state: SimulationState,
+  order: ReliefOrder,
+  hub: SimulationState['hubs'][number],
+  bestPlan: NonNullable<ReturnType<typeof selectBestDispatchPlan>>,
+  originalQty: number,
+  nextId: (prefix: string) => string,
+  log: LogSwarmMessageFn
+): void {
+  const meta = SUPPLY_META[order.supply];
+  const splitRemainder = originalQty - bestPlan.allocQty;
+  const splitOrder: ReliefOrder = {
+    id: nextId('ORD'),
+    hubId: hub.id,
+    hubName: hub.name,
+    supply: order.supply,
+    quantity: splitRemainder,
+    fulfilledQuantity: 0,
+    priority: order.priority,
+    status: 'PENDING_TRIAGE',
+    rerouteCount: 0,
+    createdAtTick: state.tick,
+    reasoning: `Split-sourcing remainder (${splitRemainder} ${meta.unit}) from secondary depot after ${bestPlan.depot.name} allocated ${bestPlan.allocQty}.`,
+  };
+  state.orders.push(splitOrder);
+  log(
+    'BROKER-INV',
+    'ORCHESTRATOR-CMD',
+    'INVENTORY_BID',
+    'info',
+    `Multi-Depot Split Order ${splitOrder.id}`,
+    `${bestPlan.depot.name}/${bestPlan.vehicle.callsign} carrying ${bestPlan.allocQty} ${meta.unit}; spawned split order ${splitOrder.id} for remaining ${splitRemainder} ${meta.unit}.`,
+    { relatedOrderId: splitOrder.id }
+  );
+}
+
+function queueSupervisedDecision(
+  state: SimulationState,
+  order: ReliefOrder,
+  hub: SimulationState['hubs'][number],
+  bestPlan: NonNullable<ReturnType<typeof selectBestDispatchPlan>>,
+  routeDesc: string,
+  nextId: (prefix: string) => string,
+  log: LogSwarmMessageFn
+): void {
+  const meta = SUPPLY_META[order.supply];
+  order.status = 'AWAITING_APPROVAL';
+  order.reasoning = `Awaiting operator sign-off: ${routeDesc}`;
+  bestPlan.vehicle.status = 'REROUTING';
+  bestPlan.vehicle.assignedOrderId = order.id;
+
+  const decision: PendingDecision = {
+    id: nextId('DEC'),
+    createdAtTick: state.tick,
+    agent: 'ORCHESTRATOR-CMD',
+    title: `Approve ${bestPlan.vehicle.callsign} → ${hub.name}`,
+    description: `Dispatch ${bestPlan.allocQty} ${meta.unit} ${meta.short} from ${bestPlan.depot.name} (${bestPlan.safetyScore}% route safety, ${bestPlan.etaMinutes} min ETA).`,
+    orderId: order.id,
+    proposedDepotId: bestPlan.depot.id,
+    proposedVehicleId: bestPlan.vehicle.id,
+    proposedRouteNodeIds: bestPlan.fullNodeIds,
+    proposedRouteEdgeIds: bestPlan.fullEdgeIds,
+    safetyScore: bestPlan.safetyScore,
+    etaMinutes: bestPlan.etaMinutes,
+  };
+  state.pendingDecisions.push(decision);
+  log(
+    'ORCHESTRATOR-CMD',
+    'ALL',
+    'TRIAGE_DECISION',
+    'warning',
+    `Approval Needed: ${order.id}`,
+    decision.description,
+    { relatedOrderId: order.id, relatedVehicleId: bestPlan.vehicle.id }
+  );
+}
+
+function processSingleOrder(
   state: SimulationState,
   order: ReliefOrder,
   nextId: (prefix: string) => string,
@@ -145,30 +222,7 @@ export function processSingleOrder(
   order.blockedShortcutReason = bestPlan.blockedShortcutReason;
 
   if (bestPlan.allocQty < originalQty) {
-    const splitRemainder = originalQty - bestPlan.allocQty;
-    const splitOrder: ReliefOrder = {
-      id: nextId('ORD'),
-      hubId: hub.id,
-      hubName: hub.name,
-      supply: order.supply,
-      quantity: splitRemainder,
-      fulfilledQuantity: 0,
-      priority: order.priority,
-      status: 'PENDING_TRIAGE',
-      rerouteCount: 0,
-      createdAtTick: state.tick,
-      reasoning: `Split-sourcing remainder (${splitRemainder} ${meta.unit}) from secondary depot after ${bestPlan.depot.name} allocated ${bestPlan.allocQty}.`,
-    };
-    state.orders.push(splitOrder);
-    log(
-      'BROKER-INV',
-      'ORCHESTRATOR-CMD',
-      'INVENTORY_BID',
-      'info',
-      `Multi-Depot Split Order ${splitOrder.id}`,
-      `${bestPlan.depot.name}/${bestPlan.vehicle.callsign} carrying ${bestPlan.allocQty} ${meta.unit}; spawned split order ${splitOrder.id} for remaining ${splitRemainder} ${meta.unit}.`,
-      { relatedOrderId: splitOrder.id }
-    );
+    createSplitRemainderOrder(state, order, hub, bestPlan, originalQty, nextId, log);
   }
 
   const routeDesc = `${bestPlan.depot.name} → ${hub.name} via ${bestPlan.fullNodeIds.length} waypoints (${bestPlan.etaMinutes}m ETA, ${bestPlan.safetyScore}% safety)${
@@ -179,35 +233,7 @@ export function processSingleOrder(
     state.autonomyMode === 'SUPERVISED' &&
     (order.priority === 'CRITICAL' || bestPlan.safetyScore < 85)
   ) {
-    order.status = 'AWAITING_APPROVAL';
-    order.reasoning = `Awaiting operator sign-off: ${routeDesc}`;
-    bestPlan.vehicle.status = 'REROUTING';
-    bestPlan.vehicle.assignedOrderId = order.id;
-
-    const decision: PendingDecision = {
-      id: nextId('DEC'),
-      createdAtTick: state.tick,
-      agent: 'ORCHESTRATOR-CMD',
-      title: `Approve ${bestPlan.vehicle.callsign} → ${hub.name}`,
-      description: `Dispatch ${bestPlan.allocQty} ${meta.unit} ${meta.short} from ${bestPlan.depot.name} (${bestPlan.safetyScore}% route safety, ${bestPlan.etaMinutes} min ETA).`,
-      orderId: order.id,
-      proposedDepotId: bestPlan.depot.id,
-      proposedVehicleId: bestPlan.vehicle.id,
-      proposedRouteNodeIds: bestPlan.fullNodeIds,
-      proposedRouteEdgeIds: bestPlan.fullEdgeIds,
-      safetyScore: bestPlan.safetyScore,
-      etaMinutes: bestPlan.etaMinutes,
-    };
-    state.pendingDecisions.push(decision);
-    log(
-      'ORCHESTRATOR-CMD',
-      'ALL',
-      'TRIAGE_DECISION',
-      'warning',
-      `Approval Needed: ${order.id}`,
-      decision.description,
-      { relatedOrderId: order.id, relatedVehicleId: bestPlan.vehicle.id }
-    );
+    queueSupervisedDecision(state, order, hub, bestPlan, routeDesc, nextId, log);
     return;
   }
 

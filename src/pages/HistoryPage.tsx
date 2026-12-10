@@ -34,6 +34,7 @@ interface FieldNote {
   createdAt: string;
 }
 
+/** Saved mission snapshots repository, bookmarking, and field operations logs page. */
 export const HistoryPage: React.FC = () => {
   const { apiFetch, user } = useAuth();
   const [missions, setMissions] = useState<SavedMission[]>([]);

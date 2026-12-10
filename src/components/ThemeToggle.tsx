@@ -6,6 +6,7 @@ interface ThemeToggleProps {
   compact?: boolean;
 }
 
+/** Accessible toggle button switching between Tactical Dark and Official Light color themes. */
 export const ThemeToggle: React.FC<ThemeToggleProps> = ({ compact = false }) => {
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === 'dark';

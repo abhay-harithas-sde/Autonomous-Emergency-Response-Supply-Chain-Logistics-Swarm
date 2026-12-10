@@ -18,9 +18,12 @@ import { computeNavicConstellationStatus } from './geoNavIntegrations';
 import { federationLedger } from './federationLedger';
 import {
   advanceWeatherCellsInPlace,
+  calibrateWeatherCellFromLive,
   evaluateNetworkHazards,
   forecastIncomingCorridorHazards,
+  formatExternalFeedAnnouncement,
   fuseExternalHazardsIntoCorridors,
+  stepHubDepletionAndEscalate,
 } from './swarmHazards';
 import { computeMetricsSnapshot } from './swarmMetrics';
 import {
@@ -47,6 +50,10 @@ import {
   formatSimTimeLabel,
 } from './swarmStateFactory';
 
+/**
+ * Stateful deterministic-plus-real-time multi-agent emergency logistics engine
+ * orchestrating hazard detection, inventory brokering, A* detouring, and convoy replay.
+ */
 export class SwarmSimulationEngine {
   private state: SimulationState;
   private idCounter = 1;
@@ -204,22 +211,15 @@ export class SwarmSimulationEngine {
     }
 
     // 4. Slow hub depletion countdown & proactive threat escalation
-    for (const hub of this.state.hubs) {
-      const remainingNeed = Object.values(hub.needs).reduce((a, b) => a + b, 0);
-      if (remainingNeed > 0) {
-        hub.depletionHoursLeft = Math.max(0.2, Math.round((hub.depletionHoursLeft - 0.033) * 10) / 10);
-        if (hub.depletionHoursLeft <= 2.0 && hub.priority !== 'CRITICAL') {
-          hub.priority = 'CRITICAL';
-          this.logMessage(
-            'ORCHESTRATOR-CMD',
-            'ALL',
-            'TRIAGE_DECISION',
-            'critical',
-            `Priority Escalated: ${hub.name}`,
-            `${hub.name} dropped to ${hub.depletionHoursLeft}h reserve with ${remainingNeed} units needed. Escalated to CRITICAL.`
-          );
-        }
-      }
+    for (const { hub, remainingNeed } of stepHubDepletionAndEscalate(this.state.hubs)) {
+      this.logMessage(
+        'ORCHESTRATOR-CMD',
+        'ALL',
+        'TRIAGE_DECISION',
+        'critical',
+        `Priority Escalated: ${hub.name}`,
+        `${hub.name} dropped to ${hub.depletionHoursLeft}h reserve with ${remainingNeed} units needed. Escalated to CRITICAL.`
+      );
     }
 
     // 5. Pre-stage idle UAVs back to their home airstrip/depot for rapid air-bridge readiness
@@ -311,10 +311,8 @@ export class SwarmSimulationEngine {
     if (!hub) return this.getState();
 
     hub.needs[input.supply] += input.quantity;
-    if (PRIORITY_RANK[input.priority] > PRIORITY_RANK[hub.priority]) {
-      hub.priority = input.priority;
-    }
-
+    if (PRIORITY_RANK[input.priority] > PRIORITY_RANK[hub.priority]) hub.priority = input.priority;
+    const meta = SUPPLY_META[input.supply];
     const order: ReliefOrder = {
       id: this.nextId('ORD'),
       hubId: hub.id,
@@ -326,26 +324,19 @@ export class SwarmSimulationEngine {
       status: 'PENDING_TRIAGE',
       rerouteCount: 0,
       createdAtTick: this.state.tick,
-      reasoning: `Operator priority request: ${input.quantity} ${SUPPLY_META[input.supply].unit} of ${SUPPLY_META[input.supply].label}.`,
+      reasoning: `Operator priority request: ${input.quantity} ${meta.unit} of ${meta.label}.`,
     };
     this.state.orders.unshift(order);
-
     this.logMessage(
       'OPERATOR',
       'ORCHESTRATOR-CMD',
       'TRIAGE_DECISION',
       input.priority === 'CRITICAL' ? 'critical' : 'info',
       `Manual Relief Order ${order.id}`,
-      `Requested ${input.quantity} ${SUPPLY_META[input.supply].unit} of ${SUPPLY_META[input.supply].short} for ${hub.name} [${input.priority}].`,
+      `Requested ${input.quantity} ${meta.unit} of ${meta.short} for ${hub.name} [${input.priority}].`,
       { relatedOrderId: order.id }
     );
-    federationLedger.append(
-      'OPERATOR',
-      'MANUAL_ORDER',
-      this.state.scenarioId,
-      `${order.id}:${input.supply}x${input.quantity}->${hub.id}`
-    );
-
+    federationLedger.append('OPERATOR', 'MANUAL_ORDER', this.state.scenarioId, `${order.id}:${input.supply}x${input.quantity}->${hub.id}`);
     this.runDispatchCycle();
     this.recomputeMetrics(true);
     this.emit();
@@ -368,24 +359,9 @@ export class SwarmSimulationEngine {
 
   public applyLiveWeather(telemetry: LiveWeatherTelemetry, announce = true): SimulationState {
     this.state.liveWeather = telemetry;
-    // Calibrate active weather cell wind/rainfall with real-world atmospheric reading
-    if (telemetry.source === 'OPEN_METEO_API' && this.state.weatherCells.length > 0) {
-      const lead = this.state.weatherCells[0];
-      lead.windKmh = Math.max(lead.windKmh, Math.round(telemetry.windGustsKmh));
-      if (telemetry.precipitationMm > 5) {
-        lead.rainfallMmHr = Math.max(lead.rainfallMmHr, Math.round(telemetry.precipitationMm * 10));
-      }
-    }
-    if (announce) {
-      this.logMessage(
-        'SENTINEL-WX',
-        'ALL',
-        'HAZARD_ALERT',
-        telemetry.source === 'OPEN_METEO_API' ? 'info' : 'warning',
-        `Live Atmospheric Sync (${telemetry.source === 'OPEN_METEO_API' ? 'Live Feed' : 'Model'})`,
-        `${telemetry.regionLabel} [${telemetry.lat}°N, ${telemetry.lng}°E]: ${telemetry.weatherLabel}, ${telemetry.temperatureC}°C, wind ${telemetry.windSpeedKmh} km/h (gusts ${telemetry.windGustsKmh} km/h), precip ${telemetry.precipitationMm} mm.`
-      );
-    }
+    calibrateWeatherCellFromLive(this.state.weatherCells, telemetry);
+    const msg = announce ? formatExternalFeedAnnouncement('WEATHER', telemetry) : null;
+    if (msg) this.logMessage('SENTINEL-WX', 'ALL', 'HAZARD_ALERT', msg.severity, msg.title, msg.detail);
     this.evaluateWeatherImpact(true);
     this.recomputeMetrics(false);
     this.emit();
@@ -395,16 +371,8 @@ export class SwarmSimulationEngine {
   public applyLiveSatellite(sat: LiveSatelliteTelemetry, announce = true): SimulationState {
     this.state.satelliteTelemetry = sat;
     fuseExternalHazardsIntoCorridors(this.state.edges, this.state.indiaGovTelemetry, sat);
-    if (announce) {
-      this.logMessage(
-        'SENTINEL-WX',
-        'ALL',
-        'HAZARD_ALERT',
-        sat.uplinkStatus === 'CONNECTED' ? 'info' : 'warning',
-        `Orbital Satellite Telemetry (${sat.uplinkStatus})`,
-        `${sat.passLabel}: Cloud ${sat.cloudCoverPct}%, UAV visibility ${sat.uavVisibilityKm} km, ${sat.activeGlobalEvents} global active events, ${sat.nearbySeismicCount} regional seismic sensors.`
-      );
-    }
+    const msg = announce ? formatExternalFeedAnnouncement('SATELLITE', sat) : null;
+    if (msg) this.logMessage('SENTINEL-WX', 'ALL', 'HAZARD_ALERT', msg.severity, msg.title, msg.detail);
     this.emit();
     return this.getState();
   }
@@ -413,17 +381,8 @@ export class SwarmSimulationEngine {
     this.state.indiaGovTelemetry = indiaGov;
     this.state.navicTelemetry = computeNavicConstellationStatus(this.state.geoAnchor);
     fuseExternalHazardsIntoCorridors(this.state.edges, indiaGov, this.state.satelliteTelemetry);
-    if (announce && indiaGov.alerts.length > 0) {
-      const top = indiaGov.alerts[0];
-      this.logMessage(
-        'SENTINEL-WX',
-        'ALL',
-        'HAZARD_ALERT',
-        indiaGov.sachetSource === 'NDMA_SACHET_LIVE' ? 'info' : 'warning',
-        `India Govt SACHET CAP (${indiaGov.sachetSource === 'NDMA_SACHET_LIVE' ? 'LIVE' : 'STANDBY'})`,
-        `${top.disasterType} [${top.severity}] — ${top.areaDescription}: ${top.warningMessage.slice(0, 140)}`
-      );
-    }
+    const msg = announce ? formatExternalFeedAnnouncement('SACHET', indiaGov) : null;
+    if (msg) this.logMessage('SENTINEL-WX', 'ALL', 'HAZARD_ALERT', msg.severity, msg.title, msg.detail);
     this.emit();
     return this.getState();
   }

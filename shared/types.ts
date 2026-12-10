@@ -432,10 +432,12 @@ export type EffectiveAuthRank = CommanderRank | 'DEMO_COMMANDER';
 
 export const ADMIN_RANKS: readonly CommanderRank[] = ['ADMIN', 'SUPREME_COMMANDER'];
 
+/** Returns true if the provided commander rank holds standard or higher Admin privileges. */
 export function isAdminRank(rank?: string | null): boolean {
   return rank === 'ADMIN' || rank === 'SUPREME_COMMANDER';
 }
 
+/** Returns true only for Supreme Commander higher-rank administrators. */
 export function isHigherRankAdmin(rank?: string | null): boolean {
   return rank === 'SUPREME_COMMANDER';
 }

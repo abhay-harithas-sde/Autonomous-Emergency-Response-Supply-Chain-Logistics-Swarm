@@ -11,6 +11,55 @@ export interface ChaosDisruptionEvent {
   depotId?: string;
 }
 
+function triggerFlashFlood(
+  state: SimulationState,
+  event: ChaosDisruptionEvent,
+  nextId: (prefix: string) => string,
+  log: LogSwarmMessageFn,
+  evaluateWeatherImpact: (announce: boolean) => void
+): void {
+  const cell: WeatherCell = {
+    id: nextId('WX'),
+    name: `Flash Flood Cell #${state.weatherCells.length + 1}`,
+    type: 'FLASH_FLOOD' as WeatherHazardType,
+    x: event.x ?? 480,
+    y: event.y ?? 300,
+    radius: 90,
+    vx: (Math.random() - 0.5) * 2.2,
+    vy: (Math.random() - 0.5) * 2.2,
+    severity: 5,
+    rainfallMmHr: 135,
+    windKmh: 95,
+    active: true,
+  };
+  state.weatherCells.push(cell);
+  log(
+    'SENTINEL-WX',
+    'ALL',
+    'HAZARD_ALERT',
+    'critical',
+    'Sudden Flash Flood Spawned',
+    `${cell.name} detected at (${Math.round(cell.x)}, ${Math.round(cell.y)}) with ${cell.rainfallMmHr}mm/hr rainfall.`
+  );
+  evaluateWeatherImpact(true);
+}
+
+function rerouteAffectedConvoys(state: SimulationState, log: LogSwarmMessageFn): void {
+  const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+  const edgeMap = new Map(state.edges.map((e) => [e.id, e]));
+  for (const v of state.vehicles) {
+    if (v.status !== 'EN_ROUTE') continue;
+    const remaining = v.routeEdgeIds.slice(v.routeIndex);
+    const hasBlocked = remaining.some((eid) => {
+      const edge = edgeMap.get(eid);
+      return edge && !canVehicleUseEdge(edge, v, false);
+    });
+    if (!hasBlocked) continue;
+    const order = state.orders.find((o) => o.id === v.assignedOrderId);
+    if (order) rerouteActiveVehicle(state, v, order, nodeMap, log);
+  }
+}
+
 /**
  * Applies a chaos disruption scenario to simulation state, re-evaluates weather/road blocks,
  * and triggers immediate mid-transit rerouting for affected vehicles.
@@ -28,36 +77,12 @@ export function applyChaosDisruption(
   const { nextId, log, evaluateWeatherImpact, generateOrdersFromHubs } = deps;
 
   if (event.type === 'FLASH_FLOOD') {
-    const cell: WeatherCell = {
-      id: nextId('WX'),
-      name: `Flash Flood Cell #${state.weatherCells.length + 1}`,
-      type: 'FLASH_FLOOD' as WeatherHazardType,
-      x: event.x ?? 480,
-      y: event.y ?? 300,
-      radius: 90,
-      vx: (Math.random() - 0.5) * 2.2,
-      vy: (Math.random() - 0.5) * 2.2,
-      severity: 5,
-      rainfallMmHr: 135,
-      windKmh: 95,
-      active: true,
-    };
-    state.weatherCells.push(cell);
-    log(
-      'SENTINEL-WX',
-      'ALL',
-      'HAZARD_ALERT',
-      'critical',
-      'Sudden Flash Flood Spawned',
-      `${cell.name} detected at (${Math.round(cell.x)}, ${Math.round(cell.y)}) with ${cell.rainfallMmHr}mm/hr rainfall.`
-    );
-    evaluateWeatherImpact(true);
+    triggerFlashFlood(state, event, nextId, log, evaluateWeatherImpact);
   } else if (event.type === 'BRIDGE_COLLAPSE') {
     const targetEdge =
       state.edges.find((e) => e.id === event.edgeId) ??
       state.edges.find((e) => e.roadType === 'BRIDGE' && e.status !== 'BLOCKED') ??
       state.edges.find((e) => e.roadType !== 'AIR_CORRIDOR' && e.status !== 'BLOCKED');
-
     if (targetEdge) {
       targetEdge.manuallyBlocked = true;
       targetEdge.status = 'BLOCKED';
@@ -106,15 +131,9 @@ export function applyChaosDisruption(
       );
     }
   } else if (event.type === 'CLEAR_MANUAL') {
-    for (const edge of state.edges) {
-      edge.manuallyBlocked = false;
-    }
-    for (const depot of state.depots) {
-      depot.online = true;
-    }
-    if (state.weatherCells.length > 2) {
-      state.weatherCells = state.weatherCells.slice(0, 2);
-    }
+    for (const edge of state.edges) edge.manuallyBlocked = false;
+    for (const depot of state.depots) depot.online = true;
+    if (state.weatherCells.length > 2) state.weatherCells = state.weatherCells.slice(0, 2);
     evaluateWeatherImpact(true);
     log(
       'OPERATOR',
@@ -126,24 +145,7 @@ export function applyChaosDisruption(
     );
   }
 
-  const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
-  const edgeMap = new Map(state.edges.map((e) => [e.id, e]));
-  for (const v of state.vehicles) {
-    if (v.status === 'EN_ROUTE') {
-      const remaining = v.routeEdgeIds.slice(v.routeIndex);
-      if (
-        remaining.some((eid) => {
-          const edge = edgeMap.get(eid);
-          return edge && !canVehicleUseEdge(edge, v, false);
-        })
-      ) {
-        const order = state.orders.find((o) => o.id === v.assignedOrderId);
-        if (order) {
-          rerouteActiveVehicle(state, v, order, nodeMap, log);
-        }
-      }
-    }
-  }
+  rerouteAffectedConvoys(state, log);
 }
 
 /** Toggles a supplier depot online or offline and logs backup allocation transition. */

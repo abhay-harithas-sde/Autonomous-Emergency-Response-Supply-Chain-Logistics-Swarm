@@ -32,6 +32,7 @@ interface OperationsDrawerProps {
   onToggleDepot: (depotId: string) => void;
 }
 
+/** Right-hand operational drawer for dispatch orders, depot toggles, chaos triggers, and SITREP queries. */
 export const OperationsDrawer: React.FC<OperationsDrawerProps> = ({
   state,
   activeTab,

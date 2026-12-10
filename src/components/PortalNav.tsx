@@ -13,6 +13,7 @@ import {
   User,
 } from 'lucide-react';
 
+/** Shared top navigation bar for portal routes, rank indicator, theme switcher, and logout. */
 export const PortalNav: React.FC = () => {
   const { user, logout } = useAuth();
   const location = useLocation();

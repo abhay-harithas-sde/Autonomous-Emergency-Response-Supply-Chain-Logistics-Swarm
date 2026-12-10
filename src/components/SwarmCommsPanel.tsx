@@ -56,6 +56,7 @@ const AGENT_STYLE: Record<
   },
 };
 
+/** Real-time agent message stream and supervised approval decision queue panel. */
 export const SwarmCommsPanel: React.FC<SwarmCommsPanelProps> = ({
   messages,
   pendingDecisions,

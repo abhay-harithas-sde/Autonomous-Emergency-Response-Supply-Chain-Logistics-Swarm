@@ -7,6 +7,7 @@ import { SCENARIO_CATALOG } from '@shared/scenarios';
 import type { EffectiveAuthRank } from '@shared/types';
 import { CheckCircle2, Crown, ShieldCheck } from 'lucide-react';
 
+/** Commander agency onboarding, scenario preferences, and admin code vault management page. */
 export const OnboardingPage: React.FC<{ isProfilePage?: boolean }> = ({
   isProfilePage = false,
 }) => {

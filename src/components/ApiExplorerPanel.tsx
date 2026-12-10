@@ -3,45 +3,32 @@ import { SimulationState } from '@shared/types';
 import { useAuth } from '../context/AuthContext';
 import {
   Activity,
-  Code2,
-  Copy,
   Download,
   Globe,
-  Play,
   Radio,
   RefreshCw,
   Satellite,
-  Server,
   ShieldCheck,
   Sparkles,
-  Wifi,
 } from 'lucide-react';
 import { NavicIndiaGovCard } from './NavicIndiaGovCard';
 import { FederationStatusCard } from './FederationStatusCard';
-import {
-  buildApiCodeSnippet,
-  ENDPOINTS,
-  type ResiliencePayload,
-} from './apiSamples';
+import { DeveloperApiTester } from './DeveloperApiTester';
+import { triggerBlobDownload, type ResiliencePayload } from './apiSamples';
 
 interface ApiExplorerPanelProps {
   state: SimulationState;
   onSyncLiveWeather: () => Promise<void>;
 }
 
+/** Interactive developer API & integration diagnostics panel for telemetry, NavIC, and chaos webhooks. */
 export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
   state,
   onSyncLiveWeather,
 }) => {
   const { apiFetch } = useAuth();
   const [syncingWx, setSyncingWx] = useState(false);
-  const [selectedEndpoint, setSelectedEndpoint] = useState(0);
-  const [apiResponse, setApiResponse] = useState<string>('');
-  const [apiMeta, setApiMeta] = useState<{ status: number; ms: number } | null>(null);
-  const [runningApi, setRunningApi] = useState(false);
-  const [snippetLang, setSnippetLang] = useState<'CURL' | 'TS' | 'PY'>('CURL');
   const [resilience, setResilience] = useState<ResiliencePayload | null>(null);
-  const [copied, setCopied] = useState(false);
   const [syncingIndiaGov, setSyncingIndiaGov] = useState(false);
 
   const refreshResilience = async () => {
@@ -87,33 +74,10 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
     }
   };
 
-  const runEndpoint = async () => {
-    const ep = ENDPOINTS[selectedEndpoint];
-    setRunningApi(true);
-    const t0 = performance.now();
-    try {
-      const res = await apiFetch(ep.path, { method: ep.method });
-      const data = await res.json();
-      setApiMeta({ status: res.status, ms: Math.round(performance.now() - t0) });
-      setApiResponse(JSON.stringify(data, null, 2));
-    } catch (err) {
-      setApiMeta({ status: 0, ms: Math.round(performance.now() - t0) });
-      setApiResponse(String(err));
-    } finally {
-      setRunningApi(false);
-    }
-  };
-
   const handleAuthenticatedDownload = async (apiPath: string, filename: string) => {
     const res = await apiFetch(apiPath);
     if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(await res.blob(), filename);
   };
 
   const handleDownloadSitrep = () => {
@@ -126,13 +90,10 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
       orders: state.orders,
       recentSwarmComms: state.messages.slice(0, 25),
     };
-    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pathweave-${state.scenarioId}-${state.simTimeLabel.replace(':', '')}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(
+      new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }),
+      `pathweave-${state.scenarioId}-${state.simTimeLabel.replace(':', '')}.json`
+    );
   };
 
   const handleDownloadMarkdown = () => {
@@ -159,23 +120,10 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
         .slice(0, 10)
         .map((msg) => `- [${msg.timestamp}] **${msg.from} → ${msg.to}**: ${msg.title} — ${msg.detail}`),
     ];
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `pathweave-sitrep-${state.scenarioId}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const ep = ENDPOINTS[selectedEndpoint] ?? ENDPOINTS[0];
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8000';
-  const codeSnippet = buildApiCodeSnippet(ep, origin, snippetLang);
-
-  const copySnippet = () => {
-    void navigator.clipboard?.writeText(codeSnippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    triggerBlobDownload(
+      new Blob([lines.join('\n')], { type: 'text/markdown' }),
+      `pathweave-sitrep-${state.scenarioId}.md`
+    );
   };
 
   const wx = state.liveWeather;
@@ -372,105 +320,7 @@ export const ApiExplorerPanel: React.FC<ApiExplorerPanelProps> = ({
 
       <FederationStatusCard />
 
-      {/* Interactive Developer API Portal & Multi-Language Samples */}
-      <div className="p-3 rounded-xl bg-slate-900/85 border border-slate-800 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
-            <Server className="w-3.5 h-3.5" />
-            API Docs & Live Explorer
-          </span>
-          <a
-            href="/api/v1/openapi.json"
-            target="_blank"
-            rel="noreferrer"
-            className="text-[10px] text-cyan-300 hover:underline flex items-center gap-1"
-          >
-            <Code2 className="w-3 h-3" />
-            OpenAPI 3.0.3
-          </a>
-        </div>
-
-        <select
-          aria-label="Select API endpoint to test"
-          value={selectedEndpoint}
-          onChange={(e) => setSelectedEndpoint(Number(e.target.value))}
-          className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-100"
-        >
-          {ENDPOINTS.map((item, idx) => (
-            <option key={item.path} value={idx}>
-              {item.method} {item.path}
-            </option>
-          ))}
-        </select>
-
-        <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-          <Wifi className="w-3 h-3 text-emerald-400 shrink-0" />
-          {ep.desc}
-        </div>
-
-        {/* Multi-Language Code Samples */}
-        <div className="rounded-lg bg-slate-950 border border-slate-800 overflow-hidden">
-          <div className="flex items-center justify-between px-2 py-1 bg-slate-900 border-b border-slate-800 text-[10px]">
-            <div className="flex items-center gap-1">
-              {(['CURL', 'TS', 'PY'] as const).map((lang) => (
-                <button
-                  key={lang}
-                  onClick={() => setSnippetLang(lang)}
-                  className={`px-2 py-0.5 rounded font-mono cursor-pointer ${
-                    snippetLang === lang
-                      ? 'bg-cyan-500/20 text-cyan-200 font-bold'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {lang === 'CURL' ? 'cURL' : lang === 'TS' ? 'TypeScript' : 'Python'}
-                </button>
-              ))}
-            </div>
-            <button
-              onClick={copySnippet}
-              className="text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
-            >
-              <Copy className="w-3 h-3" />
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-          </div>
-          <pre className="p-2 text-[10px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
-            {codeSnippet}
-          </pre>
-        </div>
-
-        <button
-          onClick={runEndpoint}
-          disabled={runningApi}
-          className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Play className="w-3 h-3" />
-          {runningApi ? 'Executing...' : 'Try-It-Out (Live Request)'}
-        </button>
-
-        {apiMeta && (
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[10px] font-mono">
-              <span
-                className={
-                  apiMeta.status >= 200 && apiMeta.status < 300 ? 'text-emerald-400' : 'text-rose-400'
-                }
-              >
-                HTTP {apiMeta.status}
-              </span>
-              <span className="text-slate-400">{apiMeta.ms} ms</span>
-            </div>
-            <pre
-              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-              tabIndex={0}
-              aria-label="API JSON response"
-              className="max-h-48 overflow-auto p-2 rounded-lg bg-slate-950 border border-slate-800 text-[10px] font-mono text-cyan-200 whitespace-pre-wrap break-words leading-relaxed"
-            >
-              {apiResponse}
-            </pre>
-          </div>
-        )}
-      </div>
+      <DeveloperApiTester />
     </div>
   );
 };

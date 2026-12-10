@@ -1,5 +1,6 @@
 let audioCtx: AudioContext | null = null;
 
+/** Plays a subtle synthesized Web Audio cue for critical swarm hazards, reroutes, or deliveries. */
 export function playTacticalTone(kind: 'CRITICAL' | 'DELIVERED' | 'REROUTE'): void {
   if (typeof window === 'undefined') return;
   const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
