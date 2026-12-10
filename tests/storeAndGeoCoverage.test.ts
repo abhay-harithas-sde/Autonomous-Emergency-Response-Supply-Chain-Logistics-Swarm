@@ -1,5 +1,8 @@
+import type { AddressInfo } from 'net';
+import type { NextFunction, Request, Response } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { demoAccessService } from '../server/engine/demoAccessService';
+import { app } from '../server/index';
+import { demoAccessService, signDemoToken } from '../server/engine/demoAccessService';
 import {
   buildGoogleMapsTheaterUrl,
   clearRouteGeometryCache,
@@ -9,6 +12,10 @@ import {
 import { persistenceStore } from '../server/engine/persistenceStore';
 import { InMemorySimulationStore } from '../server/engine/simulationStore';
 import { SwarmSimulationEngine } from '../server/engine/swarmEngine';
+import {
+  getTelemetryMetricsSnapshot,
+  structuredObservabilityMiddleware,
+} from '../server/middleware/observability';
 import * as supabaseAdminModule from '../server/utils/supabaseAdmin';
 
 function createSupabaseMock(state: {
@@ -74,6 +81,7 @@ function createSupabaseMock(state: {
 describe('Mocked Supabase Persistence, Demo Vault Checkpoints & Live Geo/NDMA Parsers', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     clearRouteGeometryCache();
   });
 
@@ -306,4 +314,121 @@ describe('Mocked Supabase Persistence, Demo Vault Checkpoints & Live Geo/NDMA Pa
       else process.env.GOOGLE_MAPS_API_KEY = prevGKey;
     }
   });
+
+  it('covers supabaseAdmin client factories, observability 500 logging, and simulationRoutes + SSE delta', async () => {
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevAnon = process.env.SUPABASE_ANON_KEY;
+    const prevSvc = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevVitest = process.env.VITEST;
+
+    process.env.SUPABASE_URL = 'https://mock.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key';
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    expect(supabaseAdminModule.getSupabaseForUser('jwt-token')).not.toBeNull();
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'svc-key';
+    expect(supabaseAdminModule.getSupabaseForUser('jwt-token')).not.toBeNull();
+
+    delete process.env.VITEST;
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    let finishCb: (() => void) | undefined;
+    structuredObservabilityMiddleware(
+      { method: 'POST', path: '/api/v1/chaos' } as Request,
+      {
+        statusCode: 500,
+        getHeader: () => 'req-err-1',
+        on: (ev: string, cb: () => void) => {
+          if (ev === 'finish') finishCb = cb;
+        },
+      } as unknown as Response,
+      vi.fn() as unknown as NextFunction
+    );
+    finishCb?.();
+    expect(logSpy).toHaveBeenCalled();
+    expect(getTelemetryMetricsSnapshot().errorResponses).toBeGreaterThanOrEqual(1);
+
+    process.env.VITEST = 'true';
+    const server = app.listen(0);
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+    const token = signDemoToken({
+      userId: 'routes-cmdr',
+      sessionId: 'routes-sess-1',
+      email: 'routes@test.local',
+      fullName: 'Routes Commander',
+      codeId: 'code-rt-1',
+      label: 'Routes Test',
+      issuedByRank: 'ADMIN',
+      exp: Date.now() + 600_000,
+    });
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+
+    try {
+      const scenarioRes = await fetch(`${base}/api/v1/scenario`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ scenarioId: 'mountain-seismic' }),
+      });
+      expect(scenarioRes.status).toBe(200);
+
+      const ctrlRes = await fetch(`${base}/api/v1/control`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ stepTicks: 2, speedMultiplier: 2, autonomyMode: 'AUTONOMOUS' }),
+      });
+      expect(ctrlRes.status).toBe(200);
+
+      const st = (await ctrlRes.json()) as { nodes: { id: string }[] };
+      const analyzeRes = await fetch(
+        `${base}/api/v1/routes/analyze?from=${st.nodes[0].id}&to=${st.nodes[st.nodes.length - 1].id}`,
+        { headers: auth }
+      );
+      expect(analyzeRes.status).toBe(200);
+
+      const [replayRes, wxRes, satRes, navRes] = await Promise.all([
+        fetch(`${base}/api/v1/replay`, { headers: auth }),
+        fetch(`${base}/api/v1/weather/live`, { headers: auth }),
+        fetch(`${base}/api/v1/satellite/live`, { headers: auth }),
+        fetch(`${base}/api/v1/navigation/status`, { headers: auth }),
+      ]);
+      expect(replayRes.status).toBe(200);
+      expect(wxRes.status).toBe(200);
+      expect(satRes.status).toBe(200);
+      expect(navRes.status).toBe(200);
+
+      const navJson = (await navRes.json()) as { googleMaps: { routesApiConfigured: boolean } };
+      expect(typeof navJson.googleMaps.routesApiConfigured).toBe('boolean');
+
+      // Verify /api/v1/stream emits initial full snapshot and delta frame on step
+      const sseController = new AbortController();
+      const streamRes = await fetch(`${base}/api/v1/stream?token=${encodeURIComponent(token)}`, {
+        signal: sseController.signal,
+      });
+      expect(streamRes.status).toBe(200);
+      const reader = streamRes.body!.getReader();
+      const firstChunk = await reader.read();
+      const text1 = new TextDecoder().decode(firstChunk.value);
+      expect(text1).toContain('"scenarioId":"mountain-seismic"');
+
+      await fetch(`${base}/api/v1/control`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ stepTicks: 1 }),
+      });
+      const secondChunk = await reader.read();
+      const text2 = new TextDecoder().decode(secondChunk.value);
+      expect(text2).toContain('"kind":"delta"');
+      sseController.abort();
+      await reader.cancel().catch(() => undefined);
+    } finally {
+      server.closeAllConnections?.();
+      server.close();
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnon;
+      if (prevSvc === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSvc;
+      if (prevVitest !== undefined) process.env.VITEST = prevVitest;
+    }
+  }, 15_000);
 });

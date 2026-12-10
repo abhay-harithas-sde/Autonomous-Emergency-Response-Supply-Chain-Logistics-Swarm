@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ExternalLink, Landmark, Navigation2, RefreshCw } from 'lucide-react';
 import { xyToLatLng } from '@shared/scenarios';
+import { useAuth } from '../context/AuthContext';
 import type { SimulationState } from '@shared/types';
 
 interface NavicIndiaGovCardProps {
@@ -18,7 +19,22 @@ export const NavicIndiaGovCard: React.FC<NavicIndiaGovCardProps> = ({
   syncingIndiaGov,
   onSyncIndiaGov,
 }) => {
-  const hasGoogleKey = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
+  const { apiFetch } = useAuth();
+  const [routesConfigured, setRoutesConfigured] = useState(false);
+
+  useEffect(() => {
+    apiFetch('/api/v1/system/config-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (cfg?.googleRoutesConfigured) {
+          setRoutesConfigured(true);
+        }
+      })
+      .catch(() => undefined);
+  }, [apiFetch]);
+
+  const hasGoogleKey =
+    routesConfigured || Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim());
   const topHub = state.hubs[0];
   const primaryDepot = state.depots.find((d) => d.online) ?? state.depots[0];
   const topHubNode = topHub ? state.nodes.find((n) => n.id === topHub.nodeId) : undefined;

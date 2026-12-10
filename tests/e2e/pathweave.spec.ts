@@ -142,7 +142,13 @@ test.describe('PathWeave Core Portal, Security, Accessibility & Dashboard E2E', 
     page,
   }) => {
     const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && !msg.text().includes('ERR_NAME_NOT_RESOLVED')) {
+        consoleErrors.push(msg.text());
+      }
+    });
 
     const engine = new SwarmSimulationEngine('coastal-cyclone');
     const initialState = engine.getState();
@@ -243,6 +249,7 @@ test.describe('PathWeave Core Portal, Security, Accessibility & Dashboard E2E', 
 
     await expectZeroAxeViolations(page, 'Dashboard Command Center');
     expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
   });
 
   test('5. Drills CoT rubric UI, History & Onboarding/Admin routes with WCAG AA Axe checks', async ({
