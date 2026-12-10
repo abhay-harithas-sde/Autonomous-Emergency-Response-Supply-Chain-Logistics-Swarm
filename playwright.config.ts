@@ -11,7 +11,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: 'http://localhost:8000',
-    channel: process.env.CI ? undefined : 'chrome',
+    channel: 'chrome',
     headless: true,
     viewport: { width: 1440, height: 900 },
     screenshot: 'only-on-failure',
