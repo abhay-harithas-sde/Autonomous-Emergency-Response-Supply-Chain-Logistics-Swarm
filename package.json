@@ -1,0 +1,49 @@
+{
+  "name": "pathweave-swarm-logistics",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Autonomous Emergency Response & Supply Chain Logistics Swarm Platform",
+  "scripts": {
+    "dev": "concurrently -n API,UI -c cyan,green \"tsx watch server/index.ts\" \"vite\"",
+    "dev:server": "tsx watch server/index.ts",
+    "dev:client": "vite",
+    "build": "tsc -b && vite build",
+    "start": "tsx server/index.ts",
+    "start:8000": "tsx server/index.ts --port=8000",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "@types/leaflet": "^1.9.23",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "framer-motion": "^15.0.2",
+    "helmet": "^9.0.0",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^7.18.7",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.1.4",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}
